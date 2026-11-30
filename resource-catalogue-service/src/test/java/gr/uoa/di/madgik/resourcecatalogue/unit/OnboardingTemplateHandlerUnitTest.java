@@ -15,6 +15,8 @@
  */
 package gr.uoa.di.madgik.resourcecatalogue.unit;
 
+import gr.uoa.di.madgik.resourcecatalogue.domain.Bundle;
+import gr.uoa.di.madgik.resourcecatalogue.domain.Metadata;
 import gr.uoa.di.madgik.resourcecatalogue.domain.OrganisationBundle;
 import gr.uoa.di.madgik.resourcecatalogue.domain.ServiceBundle;
 import gr.uoa.di.madgik.resourcecatalogue.domain.Vocabulary;
@@ -82,6 +84,22 @@ class OnboardingTemplateHandlerUnitTest {
         lenient().when(policyService.isReviewFirst("service")).thenReturn(policy == OnboardingPolicy.REVIEW_FIRST);
     }
 
+    private static ServiceBundle pendingService(String id, long registeredAt) {
+        ServiceBundle service = createServiceBundle();
+        service.setId(id);
+        service.getService().put("resourceOwner", OWNER_ID);
+        service.setStatus("pending");
+        Metadata metadata = new Metadata();
+        metadata.setRegisteredAt(String.valueOf(registeredAt));
+        service.setMetadata(metadata);
+        return service;
+    }
+
+    /** {@code resources} are the Organisation's pending resources, the first one being the oldest. */
+    private void pendingResources(Bundle... resources) {
+        lenient().when(templateService.getPendingResources(organisation.getId(), auth)).thenReturn(List.of(resources));
+    }
+
     private ServiceBundle rejectedService() {
         ServiceBundle service = createServiceBundle();
         service.getService().put("resourceOwner", OWNER_ID);
@@ -107,8 +125,10 @@ class OnboardingTemplateHandlerUnitTest {
     void verifyingTheOldTemplateOfASwitchedTypeSettlesIt() {
         policy(OnboardingPolicy.REVIEW_ALL);
         organisation.setTemplateStatus("pending template");
+        ServiceBundle template = pendingService("old-template", 1_000);
+        pendingResources(template, pendingService("newer", 2_000));
 
-        handler.syncTemplateStatus("service", rejectedService(), "pending", "approved", auth);
+        handler.syncTemplateStatus("service", template, "pending", "approved", auth);
 
         assertThat(organisation.getTemplateStatus()).isEqualTo("approved template");
         verify(organisationService).update(organisation, "system update", auth);
@@ -118,10 +138,36 @@ class OnboardingTemplateHandlerUnitTest {
     void rejectingTheOldTemplateOfASwitchedTypeSettlesItToo() {
         policy(OnboardingPolicy.REVIEW_ALL);
         organisation.setTemplateStatus("pending template");
+        ServiceBundle template = pendingService("old-template", 1_000);
+        pendingResources(template);
 
-        handler.syncTemplateStatus("service", rejectedService(), "pending", "rejected", auth);
+        handler.syncTemplateStatus("service", template, "pending", "rejected", auth);
 
         assertThat(organisation.getTemplateStatus()).isEqualTo("rejected template");
+    }
+
+    @Test
+    void verifyingAnUnrelatedNewerResourceDoesNotSettleTheOldTemplate() {
+        policy(OnboardingPolicy.REVIEW_ALL);
+        organisation.setTemplateStatus("pending template");
+        ServiceBundle newer = pendingService("newer", 2_000);
+        pendingResources(newer, pendingService("old-template", 1_000));
+
+        handler.syncTemplateStatus("service", newer, "pending", "rejected", auth);
+
+        assertThat(organisation.getTemplateStatus()).isEqualTo("pending template");
+        verify(organisationService, never()).update(any(), any(), any());
+    }
+
+    @Test
+    void verifyingAResourceThatWasNotPendingDoesNotSettleTheTemplate() {
+        policy(OnboardingPolicy.REVIEW_ALL);
+        organisation.setTemplateStatus("pending template");
+
+        handler.syncTemplateStatus("service", rejectedService(), "approved", "rejected", auth);
+
+        assertThat(organisation.getTemplateStatus()).isEqualTo("pending template");
+        verifyNoInteractions(organisationService);
     }
 
     @Test

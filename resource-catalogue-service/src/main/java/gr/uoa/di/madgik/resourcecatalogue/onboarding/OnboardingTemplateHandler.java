@@ -24,6 +24,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -124,19 +125,37 @@ public class OnboardingTemplateHandler {
     /**
      * A type that used to be {@code review-first} can leave its Organisation in {@code pending template}: its
      * pending template is verified later, but no longer by a {@code review-first} type, which would block every
-     * type that still is {@code review-first} for good. The verification then settles the template, provided no
-     * pending template of a current {@code review-first} type is left, which this verification could not be.
+     * type that still is {@code review-first} for good. Verifying that template settles it. A verified resource
+     * counts as that template when it was pending, it is the Organisation's oldest pending resource of any type,
+     * and no current {@code review-first} type has a pending template.
      */
     private void settleOrphanedTemplate(Bundle resource, String previousStatus, String status, Authentication auth) {
-        if (!"approved".equals(status) && !"rejected".equals(status)) {
+        if (!"pending".equals(previousStatus) || (!"approved".equals(status) && !"rejected".equals(status))) {
             return;
         }
         OrganisationBundle provider = organisationService.get(resourceOwner(resource), resource.getCatalogueId());
-        if (!"pending template".equals(provider.getTemplateStatus()) || hasPendingTemplate(provider, auth)) {
+        if (!"pending template".equals(provider.getTemplateStatus()) || hasPendingTemplate(provider, auth)
+                || !isOldestPendingResource(resource, provider, auth)) {
             return;
         }
         provider.setTemplateStatus("approved".equals(status) ? "approved template" : "rejected template");
         organisationService.update(provider, "system update", auth);
+    }
+
+    private boolean isOldestPendingResource(Bundle resource, OrganisationBundle provider, Authentication auth) {
+        return templateServices.getIfAvailable(List::of).stream()
+                .flatMap(service -> service.getPendingResources(provider.getId(), auth).stream())
+                .min(Comparator.comparingLong(OnboardingTemplateHandler::registeredAt).thenComparing(Bundle::getId))
+                .map(oldest -> oldest.getId().equals(resource.getId()))
+                .orElse(false);
+    }
+
+    private static long registeredAt(Bundle bundle) {
+        try {
+            return Long.parseLong(bundle.getMetadata().getRegisteredAt());
+        } catch (RuntimeException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private boolean hasPendingTemplate(OrganisationBundle provider, Authentication auth) {

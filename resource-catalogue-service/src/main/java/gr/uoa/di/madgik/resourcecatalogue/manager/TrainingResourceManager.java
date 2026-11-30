@@ -186,5 +186,10 @@ public class TrainingResourceManager extends ResourceCatalogueGenericManager<Tra
         }
         return TemplateOnboardingUtils.getTemplate(providerId, auth, this, vocabularyService);
     }
+
+    @Override
+    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    }
     //endregion
 }

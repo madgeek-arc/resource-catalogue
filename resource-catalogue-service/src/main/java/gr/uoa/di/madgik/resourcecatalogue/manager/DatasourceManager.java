@@ -198,6 +198,11 @@ public class DatasourceManager extends ResourceCatalogueGenericManager<Datasourc
         return TemplateOnboardingUtils.getTemplate(providerId, auth, this, vocabularyService);
     }
 
+    @Override
+    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    }
+
     // OpenAIRE
     private void checkOpenAIREIDExistence(DatasourceBundle bundle, String openaireId) {
         LinkedHashMap<String, Object> datasource = openAIREDatasourceManager.get(openaireId);

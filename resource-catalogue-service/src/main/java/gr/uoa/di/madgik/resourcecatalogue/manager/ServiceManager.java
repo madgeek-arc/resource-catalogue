@@ -186,6 +186,11 @@ public class ServiceManager extends ResourceCatalogueGenericManager<ServiceBundl
         }
         return TemplateOnboardingUtils.getTemplate(providerId, auth, this, vocabularyService);
     }
+
+    @Override
+    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    }
     //endregion
 
     //region Service-specific

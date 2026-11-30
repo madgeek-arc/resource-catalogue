@@ -151,6 +151,11 @@ public class InteroperabilityRecordManager extends ResourceCatalogueGenericManag
         return TemplateOnboardingUtils.getTemplate(providerId, auth, this, vocabularyService);
     }
 
+    @Override
+    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    }
+
     public void sendEmailNotificationToProviderForOutdatedEOSCResource(String id, Authentication auth) {
         InteroperabilityRecordBundle guideline = get(id);
         OrganisationBundle provider = organisationService.get((String) guideline.getInteroperabilityRecord().get("resourceOwner"),
