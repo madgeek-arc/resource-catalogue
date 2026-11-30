@@ -99,9 +99,8 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     }
 
     /**
-     * The SQA result describes the repository that was assessed. When the repository changes, the result is
-     * dropped, so the SQA aspect (which skips adapters that already have an SQA URL) assesses the new one.
-     * A result the caller changed on purpose is left alone.
+     * The SQA result describes the repository that was assessed. When the repository changes, the stored
+     * result no longer applies and is dropped. A result the caller changed on purpose is left alone.
      */
     @SuppressWarnings("unchecked")
     private void discardStaleSqaResult(AdapterBundle existing, AdapterBundle updated) {

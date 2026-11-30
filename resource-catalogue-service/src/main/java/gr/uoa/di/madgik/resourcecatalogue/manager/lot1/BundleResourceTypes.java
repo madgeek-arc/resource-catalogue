@@ -27,8 +27,8 @@ import gr.uoa.di.madgik.resourcecatalogue.domain.TrainingResourceBundle;
 import java.util.Map;
 
 /**
- * LOT1 counterpart of the beyond {@code BundleResourceTypes}: LOT1 has Providers instead of Organisations
- * and no Adapters or Deployable Applications.
+ * Resource types of the LOT1 profile, which has Providers instead of Organisations and no Adapters or
+ * Deployable Applications.
  */
 final class BundleResourceTypes {
 

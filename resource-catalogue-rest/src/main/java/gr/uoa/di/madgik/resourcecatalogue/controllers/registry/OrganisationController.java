@@ -16,6 +16,7 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.controllers.registry;
 
+import gr.uoa.di.madgik.resourcecatalogue.utils.OnboardingResourceTypes;
 import gr.uoa.di.madgik.catalogue.exception.ValidationException;
 import gr.uoa.di.madgik.registry.annotation.BrowseParameters;
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
@@ -49,7 +50,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
 
 
 @Profile("beyond")
@@ -64,10 +64,6 @@ public class OrganisationController extends ResourceCatalogueGenericController<O
     private AuditingProperties auditingProperties;
 
     // resource types an Organisation owns and that go through onboarding
-    private static final Set<String> ONBOARDED_RESOURCE_TYPES = Set.of(
-            "service", "datasource", "training_resource", "deployable_application",
-            "adapter", "interoperability_record");
-
     @Autowired
     private GenericResourceService genericResourceService;
 
@@ -318,12 +314,12 @@ public class OrganisationController extends ResourceCatalogueGenericController<O
                                                           @RequestParam MultiValueMap<String, Object> params,
                                                           @RequestParam String resourceType,
                                                           @Parameter(hidden = true) Authentication auth) {
-        if (!ONBOARDED_RESOURCE_TYPES.contains(resourceType)) {
+        if (!OnboardingResourceTypes.ALL.contains(resourceType)) {
             throw new ValidationException("Unsupported resourceType: " + resourceType);
         }
         String id = prefix + "/" + suffix;
         FacetFilter ff = FacetFilter.from(params);
-        // query the generic store: the Organisation manager's getAll() forces its own resource type
+        // query the generic store, which honours the resource type set on the filter
         ff.setResourceType(resourceType);
         ff.addFilter("resource_owner", id);
         ff.addFilter("published", false);

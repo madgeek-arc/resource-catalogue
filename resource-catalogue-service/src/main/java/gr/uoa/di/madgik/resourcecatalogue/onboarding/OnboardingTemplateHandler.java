@@ -40,7 +40,7 @@ public class OnboardingTemplateHandler {
     private final OnboardingPolicyService policyService;
     private final OrganisationService organisationService;
     private final VocabularyService vocabularyService;
-    // looked up lazily: the managers depend on this handler
+    // looked up lazily to avoid a circular dependency
     private final ObjectProvider<List<TemplateOnboardingService>> templateServices;
 
     public OnboardingTemplateHandler(OnboardingPolicyService policyService,

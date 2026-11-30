@@ -15,6 +15,7 @@
  */
 package gr.uoa.di.madgik.resourcecatalogue.config.properties;
 
+import gr.uoa.di.madgik.resourcecatalogue.utils.OnboardingResourceTypes;
 import gr.uoa.di.madgik.resourcecatalogue.onboarding.OnboardingPolicy;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.InitializingBean;
@@ -41,9 +42,7 @@ public class OnboardingProperties implements InitializingBean {
     /**
      * Resource types whose onboarding policy can be configured.
      */
-    public static final Set<String> CONFIGURABLE_TYPES = Set.of(
-            "service", "datasource", "training_resource", "deployable_application", "adapter",
-            "interoperability_record");
+    public static final Set<String> CONFIGURABLE_TYPES = OnboardingResourceTypes.ALL;
 
     private static final Set<String> IMMUTABLE_TYPES = Set.of("organisation", "catalogue");
 
