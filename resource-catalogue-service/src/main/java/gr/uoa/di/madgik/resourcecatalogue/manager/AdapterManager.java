@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 @org.springframework.stereotype.Service("adapterManager")
 public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundle> implements AdapterService {
@@ -49,7 +50,7 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     private final OrganisationService organisationService;
     private final EmailService emailService;
     private final OnboardingTemplateHandler templateHandler;
-    // serializes the read-modify-write of update and updateSqa per adapter id on this instance
+    // serializes every read-modify-write of an adapter per adapter id on this instance
     private final ReentrantLock[] updateLocks = new ReentrantLock[64];
 
     public AdapterManager(OIDCSecurityService securityService,
@@ -68,8 +69,14 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
         Arrays.setAll(updateLocks, i -> new ReentrantLock());
     }
 
-    private ReentrantLock updateLock(String id) {
-        return updateLocks[Math.floorMod(Objects.hashCode(id), updateLocks.length)];
+    private <R> R withLock(String id, Supplier<R> write) {
+        ReentrantLock lock = updateLocks[Math.floorMod(Objects.hashCode(id), updateLocks.length)];
+        lock.lock();
+        try {
+            return write.get();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
@@ -80,9 +87,7 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     //region generic
     @Override
     public AdapterBundle update(AdapterBundle bundle, String comment, Authentication auth) {
-        ReentrantLock lock = updateLock(bundle.getId());
-        lock.lock();
-        try {
+        return withLock(bundle.getId(), () -> {
             AdapterBundle existing = get(bundle.getId(), bundle.getCatalogueId());
             // check if there are actual changes in the Provider
             if (bundle.equals(existing)) {
@@ -93,9 +98,23 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
             discardStaleSqaResult(existing, bundle);
 
             return genericResourceService.update(getResourceTypeName(), bundle);
-        } finally {
-            lock.unlock();
-        }
+        });
+    }
+
+    @Override
+    public AdapterBundle update(AdapterBundle bundle, Authentication auth) {
+        return withLock(bundle.getId(), () -> super.update(bundle, auth));
+    }
+
+    @Override
+    public AdapterBundle audit(String id, String catalogueId, String comment, LoggingInfo.ActionType actionType,
+                               Authentication auth) {
+        return withLock(id, () -> super.audit(id, catalogueId, comment, actionType, auth));
+    }
+
+    @Override
+    public AdapterBundle setSuspend(String id, String catalogueId, boolean suspend, Authentication auth) {
+        return withLock(id, () -> super.setSuspend(id, catalogueId, suspend, auth));
     }
 
     /**
@@ -122,17 +141,15 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     /**
      * {@inheritDoc}
      * <p>
-     * Runs under the same per-adapter lock as {@link #update}, so on this instance an edit is never overwritten by
-     * an SQA result that read the adapter before the edit was stored. Edits made through another instance are not
-     * covered.
+     * Runs under the per-adapter lock that every write of an adapter on this instance holds, so no change made on
+     * this instance is overwritten by an SQA result that read the adapter before the change was stored. Changes
+     * made through another instance are not covered.
      */
     @Override
     @SuppressWarnings("unchecked")
     public AdapterBundle updateSqa(String id, String catalogueId, String assessedRepository, String sqaUrl,
                                    String sqaBadge) {
-        ReentrantLock lock = updateLock(id);
-        lock.lock();
-        try {
+        return withLock(id, () -> {
             AdapterBundle stored = get(id, catalogueId);
             if (!Objects.equals(stored.getAdapter().get("repository"), assessedRepository)) {
                 return null;
@@ -148,9 +165,7 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
             }
             stored.getAdapter().put("sqa", sqa);
             return genericResourceService.update(getResourceTypeName(), stored);
-        } finally {
-            lock.unlock();
-        }
+        });
     }
 
     @Override
@@ -166,18 +181,24 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
         if (!statusVocabulary.getType().equals("Resource state")) {
             throw new ValidationException(String.format("Vocabulary %s does not consist a Resource State!", status));
         }
-        AdapterBundle existing = get(id);
-        String previousStatus = existing.getStatus();
-        existing.markOnboard(status, active, UserInfo.of(auth), null);
+        return withLock(id, () -> {
+            AdapterBundle existing = get(id);
+            String previousStatus = existing.getStatus();
+            existing.markOnboard(status, active, UserInfo.of(auth), null);
 
-        templateHandler.syncTemplateStatus(getResourceTypeName(), existing, previousStatus, status, auth);
+            templateHandler.syncTemplateStatus(getResourceTypeName(), existing, previousStatus, status, auth);
 
-        logger.info("Verifying Adapter: {}", existing);
-        return genericResourceService.update(getResourceTypeName(), existing);
+            logger.info("Verifying Adapter: {}", existing);
+            return genericResourceService.update(getResourceTypeName(), existing);
+        });
     }
 
     @Override
     public AdapterBundle setActive(String id, Boolean active, Authentication auth) {
+        return withLock(id, () -> doSetActive(id, active, auth));
+    }
+
+    private AdapterBundle doSetActive(String id, Boolean active, Authentication auth) {
         AdapterBundle existing = get(id);
 
         OrganisationBundle provider = organisationService.get((String) existing.getAdapter().get("resourceOwner"),
@@ -197,6 +218,10 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
 
     @Override
     public AdapterBundle changeResourceOwner(String id, String newOwnerId, String comment, Authentication auth) {
+        return withLock(id, () -> doChangeResourceOwner(id, newOwnerId, comment, auth));
+    }
+
+    private AdapterBundle doChangeResourceOwner(String id, String newOwnerId, String comment, Authentication auth) {
         AdapterBundle existing = get(id);
         if (existing.isDraft()) {
             throw new ValidationException(String.format("Adapter [%s] is a draft; drafts cannot be moved between "
