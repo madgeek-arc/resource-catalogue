@@ -23,8 +23,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
- * Executor for asynchronous PID posts. A single thread keeps the posts in submission order, so an older update can
- * never overwrite a newer one for the same resource. The queue is bounded; when it is full a post is rejected with a
+ * Executor for asynchronous PID posts. A single thread runs the posts of this instance one at a time, in the order
+ * they were submitted. The queue is bounded; when it is full a post is rejected with a
  * {@code TaskRejectedException}. Queued posts get a short grace period to finish on shutdown.
  */
 @Configuration

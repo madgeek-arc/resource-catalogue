@@ -9,8 +9,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * Executor for SQA assessments. An assessment polls its pipeline for up to half an hour, so it runs on its own
- * small, bounded pool and never occupies the threads of the shared application executor. When the pool and its
- * queue are full, a new assessment is rejected with a {@code TaskRejectedException}.
+ * small, bounded pool of its own. When the pool and its queue are full, a new assessment is rejected with a {@code TaskRejectedException}.
  */
 @Configuration
 public class SqaaasExecutorConfig {

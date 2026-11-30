@@ -319,7 +319,7 @@ public class OrganisationController extends ResourceCatalogueGenericController<O
         }
         String id = prefix + "/" + suffix;
         FacetFilter ff = FacetFilter.from(params);
-        // query the generic store, which honours the resource type set on the filter
+        // the resource type comes from the request
         ff.setResourceType(resourceType);
         ff.addFilter("resource_owner", id);
         ff.addFilter("published", false);
