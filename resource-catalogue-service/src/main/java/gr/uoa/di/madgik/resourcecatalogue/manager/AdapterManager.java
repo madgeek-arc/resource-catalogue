@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 @org.springframework.stereotype.Service("adapterManager")
 public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundle> implements AdapterService {
@@ -48,6 +49,8 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     private final OrganisationService organisationService;
     private final EmailService emailService;
     private final OnboardingTemplateHandler templateHandler;
+    // serializes the read-modify-write of update and updateSqa per adapter id on this instance
+    private final ReentrantLock[] updateLocks = new ReentrantLock[64];
 
     public AdapterManager(OIDCSecurityService securityService,
                           VocabularyService vocabularyService,
@@ -62,6 +65,11 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
         this.organisationService = organisationService;
         this.emailService = emailService;
         this.templateHandler = templateHandler;
+        Arrays.setAll(updateLocks, i -> new ReentrantLock());
+    }
+
+    private ReentrantLock updateLock(String id) {
+        return updateLocks[Math.floorMod(Objects.hashCode(id), updateLocks.length)];
     }
 
     @Override
@@ -72,16 +80,22 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     //region generic
     @Override
     public AdapterBundle update(AdapterBundle bundle, String comment, Authentication auth) {
-        AdapterBundle existing = get(bundle.getId(), bundle.getCatalogueId());
-        // check if there are actual changes in the Provider
-        if (bundle.equals(existing)) {
-            return bundle;
-        }
-        bundle.markUpdate(UserInfo.of(auth), comment);
-        templateHandler.resetRejectedOnboarding(getResourceTypeName(), bundle, auth);
-        discardStaleSqaResult(existing, bundle);
+        ReentrantLock lock = updateLock(bundle.getId());
+        lock.lock();
+        try {
+            AdapterBundle existing = get(bundle.getId(), bundle.getCatalogueId());
+            // check if there are actual changes in the Provider
+            if (bundle.equals(existing)) {
+                return bundle;
+            }
+            bundle.markUpdate(UserInfo.of(auth), comment);
+            templateHandler.resetRejectedOnboarding(getResourceTypeName(), bundle, auth);
+            discardStaleSqaResult(existing, bundle);
 
-        return genericResourceService.update(getResourceTypeName(), bundle);
+            return genericResourceService.update(getResourceTypeName(), bundle);
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -106,25 +120,38 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Runs under the same per-adapter lock as {@link #update}, so on this instance an edit is never overwritten by
+     * an SQA result that read the adapter before the edit was stored. Edits made through another instance are not
+     * covered.
+     */
     @Override
     @SuppressWarnings("unchecked")
     public AdapterBundle updateSqa(String id, String catalogueId, String assessedRepository, String sqaUrl,
                                    String sqaBadge) {
-        AdapterBundle stored = get(id, catalogueId);
-        if (!Objects.equals(stored.getAdapter().get("repository"), assessedRepository)) {
-            return null;
+        ReentrantLock lock = updateLock(id);
+        lock.lock();
+        try {
+            AdapterBundle stored = get(id, catalogueId);
+            if (!Objects.equals(stored.getAdapter().get("repository"), assessedRepository)) {
+                return null;
+            }
+            Object current = stored.getAdapter().get("sqa");
+            Map<String, Object> sqa = current instanceof Map<?, ?> map
+                    ? new LinkedHashMap<>((Map<String, Object>) map) : new LinkedHashMap<>();
+            sqa.put("sqaURL", sqaUrl);
+            if (sqaBadge == null) {
+                sqa.remove("sqaBadge"); // the new assessment earned no badge, so an older one no longer applies
+            } else {
+                sqa.put("sqaBadge", sqaBadge);
+            }
+            stored.getAdapter().put("sqa", sqa);
+            return genericResourceService.update(getResourceTypeName(), stored);
+        } finally {
+            lock.unlock();
         }
-        Object current = stored.getAdapter().get("sqa");
-        Map<String, Object> sqa = current instanceof Map<?, ?> map
-                ? new LinkedHashMap<>((Map<String, Object>) map) : new LinkedHashMap<>();
-        sqa.put("sqaURL", sqaUrl);
-        if (sqaBadge == null) {
-            sqa.remove("sqaBadge"); // the new assessment earned no badge, so an older one no longer applies
-        } else {
-            sqa.put("sqaBadge", sqaBadge);
-        }
-        stored.getAdapter().put("sqa", sqa);
-        return genericResourceService.update(getResourceTypeName(), stored);
     }
 
     @Override
