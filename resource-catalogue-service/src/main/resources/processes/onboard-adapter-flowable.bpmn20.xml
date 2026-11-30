@@ -92,14 +92,35 @@
     <sequenceFlow id="Flow_1b9ungf" sourceRef="Activity_1otm8rv" targetRef="Activity_0vagvot"/>
     <sequenceFlow id="Flow_0sojgzr" sourceRef="Activity_0vagvot" targetRef="Gateway_0a1sz4u"/>
 
-    <exclusiveGateway id="Gateway_0a1sz4u" name="Check Organisation Status, Onboarding Policy and Template Status">
+    <exclusiveGateway id="Gateway_0a1sz4u" name="Check Organisation Status, Onboarding Policy and Template Status" default="Flow_1dflt01">
       <incoming>Flow_0sojgzr</incoming>
       <outgoing>Flow_1ff3515</outgoing>
       <outgoing>Flow_0i7qnvc</outgoing>
       <outgoing>Flow_00bwlo7</outgoing>
       <outgoing>Flow_1f9jhf2</outgoing>
       <outgoing>Flow_1orgall</outgoing>
+      <outgoing>Flow_1dflt01</outgoing>
     </exclusiveGateway>
+
+    <!-- no other flow matched, e.g. an unknown templateStatus or onboardingPolicy -->
+    <sequenceFlow id="Flow_1dflt01" name="unexpected state" sourceRef="Gateway_0a1sz4u" targetRef="Activity_1dflt01"/>
+
+    <serviceTask id="Activity_1dflt01" name="Mark Failure - Unexpected State"
+                 flowable:delegateExpression="${markWorkflowResultDelegate}">
+      <extensionElements>
+        <flowable:field name="status" stringValue="FAILURE"/>
+        <flowable:field name="code" stringValue="409"/>
+        <flowable:field name="message" stringValue="The Organisation cannot onboard an adapter: its onboarding state is not recognised. Please contact the portal administrators."/>
+      </extensionElements>
+      <incoming>Flow_1dflt01</incoming>
+      <outgoing>Flow_1dflt02</outgoing>
+    </serviceTask>
+
+    <sequenceFlow id="Flow_1dflt02" sourceRef="Activity_1dflt01" targetRef="Event_1dflt01"/>
+
+    <endEvent id="Event_1dflt01">
+      <incoming>Flow_1dflt02</incoming>
+    </endEvent>
 
     <sequenceFlow id="Flow_1ff3515" name="not approved" sourceRef="Gateway_0a1sz4u" targetRef="Activity_1a6x7qv">
       <conditionExpression xsi:type="tFormalExpression">${organisation['status'] != 'approved'}</conditionExpression>
