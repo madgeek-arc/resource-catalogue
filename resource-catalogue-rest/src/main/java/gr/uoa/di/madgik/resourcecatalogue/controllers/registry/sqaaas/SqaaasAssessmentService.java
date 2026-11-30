@@ -32,6 +32,21 @@ public class SqaaasAssessmentService {
         return CompletableFuture.completedFuture(runner.createPipelineAndRun(repoUrl, branch));
     }
 
+    /**
+     * Creates and runs a pipeline for {@code repoUrl} at {@code branch} and waits for it to end, all on the SQA
+     * executor. The future completes with the pipeline output, or exceptionally as described in
+     * {@link #waitForCompletion}.
+     */
+    @Async(SqaaasExecutorConfig.SQA_EXECUTOR)
+    public CompletableFuture<JsonNode> assess(String repoUrl, String branch) {
+        try {
+            String pipelineId = runner.createPipelineAndRun(repoUrl, branch);
+            return CompletableFuture.completedFuture(waitForCompletion(pipelineId));
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
     public JsonNode getStatus(String pipelineId) {
         return runner.getStatus(pipelineId);
     }

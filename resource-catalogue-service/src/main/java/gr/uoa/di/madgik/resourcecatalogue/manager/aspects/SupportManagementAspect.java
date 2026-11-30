@@ -28,6 +28,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -129,8 +130,7 @@ public class SupportManagementAspect {
             return;
         }
         // every approved add/update/verify assesses the repository again, so a repository that was improved
-        // can earn a better badge. The result is written back through AdapterService#updateSqa, which this
-        // advice does not listen to, so the write-back does not start another assessment.
+        // can earn a better badge
         access(adapter);
     }
 
@@ -149,11 +149,20 @@ public class SupportManagementAspect {
         }
 
         logger.info("Starting SQA assessment for Adapter {}", adapter.getId());
-        assess(repo, "main")
+        CompletableFuture<JsonNode> mainBranch;
+        try {
+            mainBranch = sqaaasAssessmentService.assess(repo, "main");
+        } catch (TaskRejectedException e) {
+            assessmentsInProgress.remove(key);
+            logger.warn("Skipping SQA assessment for Adapter {}: too many assessments are already queued",
+                    adapter.getId());
+            return;
+        }
+        mainBranch
                 .exceptionallyCompose(ex -> {
                     logger.error("SQA assessment for Adapter {} failed on branch 'main' ({}). "
                             + "Retrying with branch 'master'...", adapter.getId(), rootMessage(ex));
-                    return assess(repo, "master");
+                    return sqaaasAssessmentService.assess(repo, "master");
                 })
                 .thenAccept(result -> handleSqaResult(adapter, repo, result))
                 .whenComplete((ignored, ex) -> {
@@ -163,11 +172,6 @@ public class SupportManagementAspect {
                                 rootMessage(ex), ex);
                     }
                 });
-    }
-
-    private CompletableFuture<JsonNode> assess(String repo, String branch) {
-        return sqaaasAssessmentService.startAssessment(repo, branch)
-                .thenApply(sqaaasAssessmentService::waitForCompletion);
     }
 
     private static String rootMessage(Throwable t) {
