@@ -54,14 +54,6 @@
       "embeddingWeight": 0.0
     },
     {
-      "label": "Configuration Template Payload",
-      "multivalued": false,
-      "name": "configuration_template_payload",
-      "path": "$.configurationTemplateInstance.payload",
-      "type": "java.lang.String",
-      "embeddingWeight": 0.0
-    },
-    {
       "label": null,
       "multivalued": false,
       "name": "registeredBy",

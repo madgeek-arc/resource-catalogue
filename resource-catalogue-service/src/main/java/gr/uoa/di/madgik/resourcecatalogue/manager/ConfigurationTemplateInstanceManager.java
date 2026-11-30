@@ -70,7 +70,7 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     @Override
     public ConfigurationTemplateInstanceBundle add(ConfigurationTemplateInstanceBundle cti, Authentication auth) {
 //        checkResourceIdAndConfigurationTemplateIdConsistency(cti, auth);
-//        validateInstanceAgainstTemplate(cti);
+        requireSystemFields(cti);
 
         cti.markOnboard(vocabularyService.get("approved").getId(), true, UserInfo.of(auth), null);
         cti.setActive(true);
@@ -190,14 +190,12 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
         return ff;
     }
 
-    private void validateInstanceAgainstTemplate(ConfigurationTemplateInstanceBundle cti) {
-        ConfigurationTemplateBundle ct = configService.get((String) cti.getConfigurationTemplateInstance().get("configurationTemplateId"),
-                cti.getCatalogueId());
-        Set<String> ctKeys = ((Map<String, Object>) ct.getConfigurationTemplate().get("formModel")).keySet();
-        Set<String> ctiKeys = ((Map<String, Object>) cti.getConfigurationTemplateInstance().get("payload")).keySet();
-
-        if (!ctKeys.containsAll(ctiKeys)) {
-            throw new ValidationException("Configuration Template Instance does not contain the required model in its payload");
+    private void requireSystemFields(ConfigurationTemplateInstanceBundle cti) {
+        Map<String, Object> instance = cti.getConfigurationTemplateInstance();
+        for (String key : List.of("resourceId", "configurationTemplateId")) {
+            if (instance == null || instance.get(key) == null || instance.get(key).toString().isBlank()) {
+                throw new ValidationException("Field '" + key + "' is mandatory");
+            }
         }
     }
 
