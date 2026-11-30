@@ -198,7 +198,7 @@ class OnboardingTemplateHandlerUnitTest {
         policy(OnboardingPolicy.REVIEW_FIRST);
         organisation.setTemplateStatus("no template status");
 
-        handler.syncTemplateStatus("service", rejectedService(), "pending", "pending", auth);
+        handler.syncTemplateStatus("service", rejectedService(), "rejected", "pending", auth);
         assertThat(organisation.getTemplateStatus()).isEqualTo("pending template");
 
         handler.syncTemplateStatus("service", rejectedService(), "pending", "approved", auth);
@@ -233,6 +233,28 @@ class OnboardingTemplateHandlerUnitTest {
         handler.syncTemplateStatus("service", rejectedService(), "approved", "pending", auth);
 
         assertThat(organisation.getTemplateStatus()).isEqualTo("approved template");
+        verify(organisationService, never()).update(any(), any(), any());
+    }
+
+    @Test
+    void reVerifyingAnApprovedResourceDoesNotApproveARejectedTemplate() {
+        policy(OnboardingPolicy.REVIEW_FIRST);
+        organisation.setTemplateStatus("rejected template");
+
+        handler.syncTemplateStatus("service", rejectedService(), "approved", "approved", auth);
+
+        assertThat(organisation.getTemplateStatus()).isEqualTo("rejected template");
+        verify(organisationService, never()).update(any(), any(), any());
+    }
+
+    @Test
+    void reVerifyingAnApprovedResourceDoesNotApproveAPendingTemplate() {
+        policy(OnboardingPolicy.REVIEW_FIRST);
+        organisation.setTemplateStatus("pending template");
+
+        handler.syncTemplateStatus("service", rejectedService(), "approved", "approved", auth);
+
+        assertThat(organisation.getTemplateStatus()).isEqualTo("pending template");
         verify(organisationService, never()).update(any(), any(), any());
     }
 

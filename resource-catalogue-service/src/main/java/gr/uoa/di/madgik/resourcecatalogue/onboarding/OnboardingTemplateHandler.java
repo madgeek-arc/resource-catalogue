@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Applies the onboarding policy of a resource type to the Organisation's {@code templateStatus}.
@@ -60,7 +61,8 @@ public class OnboardingTemplateHandler {
     /**
      * Mirrors a verified resource's new onboarding status to the Organisation's {@code templateStatus}
      * ({@code pending template}, {@code approved template}, {@code rejected template}) while the template is not
-     * yet approved. Once it is approved, verifying any resource leaves {@code templateStatus} alone. A rejection
+     * yet approved. Once it is approved, verifying any resource leaves {@code templateStatus} alone. A verify that
+     * keeps the resource's status, such as one that only changes {@code active}, leaves it alone too. A rejection
      * only counts while the template is pending.
      * <p>
      * For a type that is not {@code review-first} this only settles a template left {@code pending} by a policy
@@ -73,6 +75,9 @@ public class OnboardingTemplateHandler {
                                    Authentication auth) {
         if (!isReviewFirst(resourceType)) {
             settleOrphanedTemplate(resource, previousStatus, status, auth);
+            return;
+        }
+        if (Objects.equals(previousStatus, status)) {
             return;
         }
         OrganisationBundle provider = organisationService.get(resourceOwner(resource), resource.getCatalogueId());

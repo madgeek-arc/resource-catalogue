@@ -37,25 +37,28 @@ public final class TemplateOnboardingUtils {
     public static <T extends Bundle> Bundle getTemplate(String providerId, Authentication auth,
                                                         ResourceCatalogueGenericService<T> service,
                                                         VocabularyService vocabularyService) {
-        List<Bundle> pending = pendingOf(service.getAll(unpublishedOf(providerId), auth).getResults(),
+        List<Bundle> pending = pendingOf(service.getAll(pendingFilter(providerId), auth).getResults(),
                 vocabularyService);
         return pending.isEmpty() ? null : pending.getFirst();
     }
 
     /**
-     * The unpublished resources of {@code providerId} that {@code service} holds with status {@code pending},
-     * read without any access restriction.
+     * The unpublished resources of {@code providerId} that {@code service} holds with status {@code pending}, oldest
+     * first, read without any access restriction.
      */
     public static <T extends Bundle> List<Bundle> getPendingResources(String providerId,
                                                                       ResourceCatalogueGenericService<T> service,
                                                                       VocabularyService vocabularyService) {
-        return pendingOf(service.getAll(unpublishedOf(providerId)).getResults(), vocabularyService);
+        return pendingOf(service.getAll(pendingFilter(providerId)).getResults(), vocabularyService);
     }
 
-    private static FacetFilter unpublishedOf(String providerId) {
+    private static FacetFilter pendingFilter(String providerId) {
         FacetFilter ff = new FacetFilter();
         ff.addFilter("resource_owner", providerId);
         ff.addFilter("published", false);
+        ff.addFilter("status", "pending");
+        ff.setQuantity(Integer.MAX_VALUE);
+        ff.addOrderBy("registeredAt", "asc");
         return ff;
     }
 
