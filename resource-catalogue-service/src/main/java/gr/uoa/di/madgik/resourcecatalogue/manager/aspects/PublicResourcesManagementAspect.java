@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -121,21 +122,21 @@ public class PublicResourcesManagementAspect {
 
     /**
      * Updates the public copy of a resource after a private-side change. The public copy only exists once
-     * the resource has been approved and activated, and that is created by the add handlers, so a missing
-     * public copy is expected (e.g. pending, rejected or inactive resources, or the approval that creates it)
-     * and is skipped. A failure to update an existing public copy is still logged as an error.
+     * the resource has been approved and activated, so a missing public copy is expected (e.g. pending,
+     * rejected or inactive resources, or the approval that creates it) and is skipped. A failure to update an
+     * existing public copy is still logged as an error.
      */
     private <T extends Bundle> void syncPublicUpdate(PublicResourceService<T> service, T bundle, String label) {
         try {
-            service.get(bundle.getIdentifiers().getPid(), bundle.getCatalogueId());
-        } catch (ResourceException | ResourceNotFoundException e) {
-            logger.debug("No Public {} '{}' to update, skipping sync", label, bundle.getId());
-            return;
-        }
-        try {
             service.update(ObjectUtils.clone(bundle), null);
-        } catch (ResourceException | ResourceNotFoundException e) {
-            logger.error("Failed to sync Public {} '{}' after update", label, bundle.getId(), e);
+        } catch (ResourceNotFoundException e) {
+            logger.debug("No Public {} '{}' to update, skipping sync", label, bundle.getId());
+        } catch (ResourceException e) {
+            if (e.getStatus() == HttpStatus.NOT_FOUND) {
+                logger.debug("No Public {} '{}' to update, skipping sync", label, bundle.getId());
+            } else {
+                logger.error("Failed to sync Public {} '{}' after update", label, bundle.getId(), e);
+            }
         }
     }
 
