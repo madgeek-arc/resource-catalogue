@@ -20,11 +20,14 @@ import gr.uoa.di.madgik.resourcecatalogue.config.properties.CatalogueProperties;
 import gr.uoa.di.madgik.resourcecatalogue.config.properties.ResourceProperties;
 import gr.uoa.di.madgik.resourcecatalogue.domain.Bundle;
 import gr.uoa.di.madgik.resourcecatalogue.manager.pids.PidIssuer;
+import gr.uoa.di.madgik.resourcecatalogue.manager.pids.PidExecutorConfig;
 import gr.uoa.di.madgik.resourcecatalogue.manager.pids.PidIssuerConfig;
 import gr.uoa.di.madgik.resourcecatalogue.manager.pids.PidRecordValidator;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
@@ -40,8 +43,9 @@ import java.util.List;
 @Component
 public class PidIssuerLot1 extends PidIssuer {
 
-    public PidIssuerLot1(CatalogueProperties properties, PidRecordValidator pidRecordValidator) {
-        super(properties, pidRecordValidator);
+    public PidIssuerLot1(CatalogueProperties properties, PidRecordValidator pidRecordValidator,
+                         @Qualifier(PidExecutorConfig.PID_EXECUTOR) TaskExecutor pidExecutor) {
+        super(properties, pidRecordValidator, pidExecutor);
     }
 
     @Override

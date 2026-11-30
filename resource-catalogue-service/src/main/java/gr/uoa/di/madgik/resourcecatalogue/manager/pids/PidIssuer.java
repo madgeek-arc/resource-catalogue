@@ -19,8 +19,6 @@ package gr.uoa.di.madgik.resourcecatalogue.manager.pids;
 import gr.uoa.di.madgik.resourcecatalogue.config.properties.CatalogueProperties;
 import gr.uoa.di.madgik.resourcecatalogue.config.properties.ResourceProperties;
 import gr.uoa.di.madgik.resourcecatalogue.domain.Bundle;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
@@ -32,13 +30,17 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.*;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.netty.http.client.HttpClient;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLParameters;
@@ -55,8 +57,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,16 +72,9 @@ public class PidIssuer {
     private static final int FDO_TYPE_INDEX = 9991;
     private static final int FDO_PROFILE_INDEX = 9992;
     private static final int FDO_DATA_INDEX = 9993;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private static final String ORGANISATION_RESOURCE_TYPE = "organisation";
 
-    // Single thread on purpose: PID posts are processed in submission order, so a slow older update
-    // can never overwrite a newer one for the same resource.
-    private static final ExecutorService PID_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "pid-service-poster");
-        t.setDaemon(true);
-        return t;
-    });
 
     // A slow or unresponsive PID service must never stall resource onboarding for long.
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
@@ -98,19 +91,23 @@ public class PidIssuer {
 
     protected final CatalogueProperties properties;
     private final PidRecordValidator pidRecordValidator;
+    private final TaskExecutor pidExecutor;
 
-    public PidIssuer(CatalogueProperties properties, PidRecordValidator pidRecordValidator) {
+    public PidIssuer(CatalogueProperties properties, PidRecordValidator pidRecordValidator,
+                     @Qualifier(PidExecutorConfig.PID_EXECUTOR) TaskExecutor pidExecutor) {
         this.properties = properties;
         this.pidRecordValidator = pidRecordValidator;
+        this.pidExecutor = pidExecutor;
     }
 
     /**
-     * Fire-and-forget variant of {@link #postPID}: runs on a small dedicated pool so callers (e.g. a PUT
-     * request) never wait on the PID service. Failures are logged and swallowed.
+     * Fire-and-forget variant of {@link #postPID}: runs on the single-threaded PID executor, in submission order,
+     * so callers (e.g. a PUT request) never wait on the PID service. Failures, including a post rejected because
+     * the executor's queue is full, are logged and swallowed.
      */
     public void postPIDAsync(Bundle bundle, String resourceType, List<String> customResolveEndpoints) {
         try {
-            PID_EXECUTOR.execute(() -> {
+            pidExecutor.execute(() -> {
                 try {
                     postPID(bundle, resourceType, customResolveEndpoints);
                 } catch (Exception e) {
@@ -136,8 +133,7 @@ public class PidIssuer {
                 ? customResolveEndpoints
                 : resourceProperties.getResolveEndpoints();
 
-        // lot1 bundles wrap a typed payload instead of a map; the lot1 PidIssuer never reaches this line
-        LinkedHashMap<String, Object> payload = OBJECT_MAPPER.convertValue(bundle.getPayload(),
+        LinkedHashMap<String, Object> payload = JSON_MAPPER.convertValue(bundle.getPayload(),
                 new TypeReference<LinkedHashMap<String, Object>>() {
                 });
         PidFields fields = extractFields(payload);
