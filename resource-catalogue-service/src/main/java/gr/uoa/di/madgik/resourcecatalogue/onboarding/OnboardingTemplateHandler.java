@@ -135,16 +135,16 @@ public class OnboardingTemplateHandler {
         }
         OrganisationBundle provider = organisationService.get(resourceOwner(resource), resource.getCatalogueId());
         if (!"pending template".equals(provider.getTemplateStatus()) || hasPendingTemplate(provider, auth)
-                || !isOldestPendingResource(resource, provider, auth)) {
+                || !isOldestPendingResource(resource, provider)) {
             return;
         }
         provider.setTemplateStatus("approved".equals(status) ? "approved template" : "rejected template");
         organisationService.update(provider, "system update", auth);
     }
 
-    private boolean isOldestPendingResource(Bundle resource, OrganisationBundle provider, Authentication auth) {
+    private boolean isOldestPendingResource(Bundle resource, OrganisationBundle provider) {
         return templateServices.getIfAvailable(List::of).stream()
-                .flatMap(service -> service.getPendingResources(provider.getId(), auth).stream())
+                .flatMap(service -> service.getPendingResources(provider.getId()).stream())
                 .min(Comparator.comparingLong(OnboardingTemplateHandler::registeredAt).thenComparing(Bundle::getId))
                 .map(oldest -> oldest.getId().equals(resource.getId()))
                 .orElse(false);

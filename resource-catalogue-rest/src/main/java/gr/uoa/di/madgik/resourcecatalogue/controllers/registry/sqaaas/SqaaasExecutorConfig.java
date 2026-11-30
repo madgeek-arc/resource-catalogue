@@ -17,7 +17,7 @@ public class SqaaasExecutorConfig {
 
     public static final String SQA_EXECUTOR = "sqaExecutor";
 
-    @Bean(SQA_EXECUTOR)
+    @Bean(name = SQA_EXECUTOR, defaultCandidate = false)
     public ThreadPoolTaskExecutor sqaExecutor(@Value("${catalogue.sqa.executor.pool-size:2}") int poolSize,
                                               @Value("${catalogue.sqa.executor.queue-capacity:20}") int queueCapacity) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

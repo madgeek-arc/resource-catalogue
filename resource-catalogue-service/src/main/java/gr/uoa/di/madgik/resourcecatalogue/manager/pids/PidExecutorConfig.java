@@ -32,7 +32,7 @@ public class PidExecutorConfig {
 
     public static final String PID_EXECUTOR = "pidExecutor";
 
-    @Bean(PID_EXECUTOR)
+    @Bean(name = PID_EXECUTOR, defaultCandidate = false)
     public ThreadPoolTaskExecutor pidExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(1);

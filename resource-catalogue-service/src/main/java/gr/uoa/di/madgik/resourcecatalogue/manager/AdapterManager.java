@@ -254,8 +254,8 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
     }
 
     @Override
-    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
-        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    public List<Bundle> getPendingResources(String providerId) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, this, vocabularyService);
     }
 
     public void sendEmailNotificationToProviderForOutdatedEOSCResource(String id, Authentication auth) {

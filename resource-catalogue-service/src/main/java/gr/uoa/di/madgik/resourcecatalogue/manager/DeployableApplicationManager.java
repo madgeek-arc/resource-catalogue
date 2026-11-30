@@ -185,8 +185,8 @@ public class DeployableApplicationManager extends ResourceCatalogueGenericManage
     }
 
     @Override
-    public List<Bundle> getPendingResources(String providerId, Authentication auth) {
-        return TemplateOnboardingUtils.getPendingResources(providerId, auth, this, vocabularyService);
+    public List<Bundle> getPendingResources(String providerId) {
+        return TemplateOnboardingUtils.getPendingResources(providerId, this, vocabularyService);
     }
     //endregion
 }

@@ -97,7 +97,7 @@ class OnboardingTemplateHandlerUnitTest {
 
     /** {@code resources} are the Organisation's pending resources, the first one being the oldest. */
     private void pendingResources(Bundle... resources) {
-        lenient().when(templateService.getPendingResources(organisation.getId(), auth)).thenReturn(List.of(resources));
+        lenient().when(templateService.getPendingResources(organisation.getId())).thenReturn(List.of(resources));
     }
 
     private ServiceBundle rejectedService() {

@@ -18,11 +18,10 @@ public interface TemplateOnboardingService {
 
     /**
      * Get every unpublished resource of this type owned by the Provider that is pending approval, whatever the
-     * type's onboarding policy.
+     * type's onboarding policy and whoever is asking.
      *
      * @param providerId Provider ID
-     * @param auth       Authentication
      * @return the pending resources, empty if there are none
      */
-    List<Bundle> getPendingResources(String providerId, Authentication auth);
+    List<Bundle> getPendingResources(String providerId);
 }
