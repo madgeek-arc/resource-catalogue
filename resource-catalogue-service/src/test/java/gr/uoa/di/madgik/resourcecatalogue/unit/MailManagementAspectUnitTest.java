@@ -39,7 +39,9 @@ import static gr.uoa.di.madgik.resourcecatalogue.utils.TestUtils.createInteroper
 import static gr.uoa.di.madgik.resourcecatalogue.utils.TestUtils.createOrganisationBundle;
 import static gr.uoa.di.madgik.resourcecatalogue.utils.TestUtils.createServiceBundle;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -107,7 +109,7 @@ class MailManagementAspectUnitTest {
 
         aspect.providerRegistrationEmails(joinPoint("add"), service);
 
-        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, "serviceManager");
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, service);
     }
 
     @Test
@@ -127,7 +129,7 @@ class MailManagementAspectUnitTest {
 
         aspect.providerRegistrationEmails(joinPoint("add"), service);
 
-        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, "serviceManager");
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, service);
     }
 
     @Test
@@ -149,7 +151,7 @@ class MailManagementAspectUnitTest {
 
         aspect.providerRegistrationEmails(joinPoint("verify"), service);
 
-        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, "serviceManager");
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, service);
     }
 
     @Test
@@ -199,7 +201,7 @@ class MailManagementAspectUnitTest {
         org.mockito.Mockito.clearInvocations(emailService);
         lenient().when(policyService.getPolicy("adapter")).thenReturn(OnboardingPolicy.REVIEW_FIRST);
         aspect.providerRegistrationEmails(joinPoint("add"), adapter);
-        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, "adapterManager");
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, adapter);
 
         org.mockito.Mockito.clearInvocations(emailService);
         organisation.setTemplateStatus("approved template");
@@ -207,7 +209,7 @@ class MailManagementAspectUnitTest {
         verifyNoInteractions(emailService);
 
         aspect.providerRegistrationEmails(joinPoint("verify"), adapter);
-        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, "adapterManager");
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, adapter);
     }
 
     @Test
@@ -227,7 +229,7 @@ class MailManagementAspectUnitTest {
             return service;
         });
 
-        aspect.rememberStatusBeforeVerify(pjp);
+        aspect.rememberStateBeforeVerify(pjp);
 
         verifyNoInteractions(emailService);
     }
@@ -249,8 +251,83 @@ class MailManagementAspectUnitTest {
             return service;
         });
 
-        aspect.rememberStatusBeforeVerify(pjp);
+        aspect.rememberStateBeforeVerify(pjp);
 
         verify(emailService).sendResourceOnboardingEmails(service, organisation);
+    }
+
+    /**
+     * Runs {@code advice} inside a verify of a resource whose status was {@code statusBefore}, while its
+     * Organisation's templateStatus was {@code templateBefore}. {@code duringVerify} runs before the advice.
+     */
+    @SuppressWarnings("unchecked")
+    private void verifyThrough(String statusBefore, String templateBefore, Runnable duringVerify, Runnable advice)
+            throws Throwable {
+        organisation.setTemplateStatus(templateBefore);
+        ResourceCatalogueGenericManager<ServiceBundle> manager = mock(ResourceCatalogueGenericManager.class);
+        ServiceBundle before = createServiceBundle();
+        before.setCatalogueId(null);
+        before.getService().put("resourceOwner", OWNER_ID);
+        before.setStatus(statusBefore);
+        lenient().when(manager.get("id")).thenReturn(before);
+        ProceedingJoinPoint pjp = mock(ProceedingJoinPoint.class);
+        lenient().when(pjp.getTarget()).thenReturn(manager);
+        lenient().when(pjp.getArgs()).thenReturn(new Object[]{"id", service.getStatus(), true, null});
+        lenient().when(pjp.proceed()).thenAnswer(invocation -> {
+            duringVerify.run();
+            advice.run();
+            return service;
+        });
+        aspect.rememberStateBeforeVerify(pjp);
+    }
+
+    @Test
+    void reviewFirstRejectingALaterResourceSendsItsOwnMailNotTheTemplateMail() throws Throwable {
+        policy(OnboardingPolicy.REVIEW_FIRST);
+        service.setStatus("rejected");
+
+        verifyThrough("approved", "approved template", () -> { },
+                () -> aspect.providerRegistrationEmails(joinPoint("verify"), service));
+
+        verify(emailService).sendResourceOnboardingEmails(service, organisation);
+        verify(emailService, never()).sendOnboardingEmailsToProviderAdmins(any(), any());
+    }
+
+    @Test
+    void reviewFirstVerifyingTheTemplateMailsTheTemplate() throws Throwable {
+        policy(OnboardingPolicy.REVIEW_FIRST);
+        service.setStatus("approved");
+
+        verifyThrough("pending", "pending template", () -> organisation.setTemplateStatus("approved template"),
+                () -> aspect.providerRegistrationEmails(joinPoint("verify"), service));
+
+        verify(emailService).sendOnboardingEmailsToProviderAdmins(organisation, service);
+        verify(emailService, never()).sendResourceOnboardingEmails(any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aNestedVerifyKeepsTheOuterState() throws Throwable {
+        policy(OnboardingPolicy.REVIEW_ALL);
+        service.setStatus("approved");
+        ResourceCatalogueGenericManager<ServiceBundle> innerManager = mock(ResourceCatalogueGenericManager.class);
+        ServiceBundle innerBefore = createServiceBundle();
+        innerBefore.setStatus("pending");
+        lenient().when(innerManager.get("inner")).thenReturn(innerBefore);
+        ProceedingJoinPoint inner = mock(ProceedingJoinPoint.class);
+        lenient().when(inner.getTarget()).thenReturn(innerManager);
+        lenient().when(inner.getArgs()).thenReturn(new Object[]{"inner", "approved", true, null});
+
+        // the outer resource was already approved: the outer verify only (de)activates it
+        verifyThrough("approved", "no template status", () -> {
+                    try {
+                        aspect.rememberStateBeforeVerify(inner);
+                    } catch (Throwable e) {
+                        throw new IllegalStateException(e);
+                    }
+                },
+                () -> aspect.providerRegistrationEmails(joinPoint("verify"), service));
+
+        verifyNoInteractions(emailService);
     }
 }

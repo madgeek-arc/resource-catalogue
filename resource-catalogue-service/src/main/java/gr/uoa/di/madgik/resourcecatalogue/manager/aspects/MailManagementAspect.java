@@ -32,6 +32,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+import java.util.Objects;
+
 @Profile("beyond")
 @Aspect
 @Component
@@ -42,8 +44,15 @@ public class MailManagementAspect {
     private final OrganisationService organisationService;
     private final EmailService emailService;
     private final OnboardingPolicyService policyService;
-    // the status a resource had before the verify that is being processed, see statusUnchangedByVerify()
-    private final ThreadLocal<String> statusBeforeVerify = new ThreadLocal<>();
+    // the state before the verify that is being processed on this thread
+    private final ThreadLocal<VerifyState> stateBeforeVerify = new ThreadLocal<>();
+
+    /**
+     * A resource's status and its Organisation's {@code templateStatus} before a {@code verify}; either is
+     * {@code null} when it could not be read.
+     */
+    private record VerifyState(String resourceStatus, String templateStatus) {
+    }
 
     public MailManagementAspect(OrganisationService organisationService, EmailService emailService,
                                 OnboardingPolicyService policyService) {
@@ -53,36 +62,47 @@ public class MailManagementAspect {
     }
 
     /**
-     * The onboarding mails of a {@code review-first} type are about the Organisation's template. Once the template is
-     * approved, a resource that is added (or finalized from a draft) is approved right away and gets no mail; the
-     * mail that tells the template's approval is sent after {@code verify}, so it still goes out.
-     */
-    private static boolean isLaterThanTemplate(JoinPoint joinPoint, OrganisationBundle provider) {
-        return !"verify".equals(joinPoint.getSignature().getName())
-                && "approved template".equals(provider.getTemplateStatus());
-    }
-
-    /**
-     * Remembers the status a resource had before it is verified. {@code verify} is also how a resource is activated
-     * and deactivated, which changes no status and must not send the onboarding mails again.
+     * Remembers the status a resource and its Organisation's {@code templateStatus} had before the resource is
+     * verified. {@code verify} is also how a resource is activated and deactivated, which changes no status and
+     * must not send the onboarding mails again. A verify nested in another one restores the outer state.
      */
     @Around("execution(* gr.uoa.di.madgik.resourcecatalogue.manager.*Manager.verify(..))")
-    public Object rememberStatusBeforeVerify(ProceedingJoinPoint pjp) throws Throwable {
-        String before = null;
-        try {
-            if (pjp.getTarget() instanceof ResourceCatalogueGenericManager<?> manager
-                    && pjp.getArgs().length > 0 && pjp.getArgs()[0] instanceof String id) {
-                before = manager.get(id).getStatus();
-            }
-        } catch (RuntimeException e) {
-            logger.debug("Could not read the status before verifying: {}", e.getMessage());
-        }
-        statusBeforeVerify.set(before);
+    public Object rememberStateBeforeVerify(ProceedingJoinPoint pjp) throws Throwable {
+        VerifyState outer = stateBeforeVerify.get();
+        stateBeforeVerify.set(readState(pjp));
         try {
             return pjp.proceed();
         } finally {
-            statusBeforeVerify.remove();
+            if (outer == null) {
+                stateBeforeVerify.remove();
+            } else {
+                stateBeforeVerify.set(outer);
+            }
         }
+    }
+
+    private VerifyState readState(ProceedingJoinPoint pjp) {
+        if (!(pjp.getTarget() instanceof ResourceCatalogueGenericManager<?> manager)
+                || pjp.getArgs().length == 0 || !(pjp.getArgs()[0] instanceof String id)) {
+            return new VerifyState(null, null);
+        }
+        String resourceStatus = null;
+        String templateStatus = null;
+        try {
+            Bundle bundle = manager.get(id);
+            resourceStatus = bundle.getStatus();
+            if (!(bundle instanceof OrganisationBundle)
+                    && bundle.getPayload().get("resourceOwner") instanceof String owner) {
+                templateStatus = organisationService.get(owner, bundle.getCatalogueId()).getTemplateStatus();
+            }
+        } catch (RuntimeException e) {
+            logger.debug("Could not read the state before verifying: {}", e.getMessage());
+        }
+        return new VerifyState(resourceStatus, templateStatus);
+    }
+
+    private static boolean isVerify(JoinPoint joinPoint) {
+        return "verify".equals(joinPoint.getSignature().getName());
     }
 
     /**
@@ -90,9 +110,45 @@ public class MailManagementAspect {
      * deactivated the resource. The status before is unknown outside of a verify, which is never skipped.
      */
     private boolean statusUnchangedByVerify(JoinPoint joinPoint, Bundle bundle) {
-        String before = statusBeforeVerify.get();
-        return "verify".equals(joinPoint.getSignature().getName()) && before != null
-                && before.equals(bundle.getStatus());
+        VerifyState before = stateBeforeVerify.get();
+        return isVerify(joinPoint) && before != null && before.resourceStatus() != null
+                && before.resourceStatus().equals(bundle.getStatus());
+    }
+
+    /**
+     * Whether a {@code review-first} resource's onboarding mails are about the Organisation's template:
+     * <ul>
+     *   <li>on add or finalize, while the template is not approved yet (a later resource is approved right away
+     *   and gets no mail);</li>
+     *   <li>on verify, when the verify changed the Organisation's {@code templateStatus}.</li>
+     * </ul>
+     */
+    private boolean concernsTemplate(JoinPoint joinPoint, OrganisationBundle provider) {
+        if (!isVerify(joinPoint)) {
+            return !"approved template".equals(provider.getTemplateStatus());
+        }
+        VerifyState before = stateBeforeVerify.get();
+        return before == null || !Objects.equals(before.templateStatus(), provider.getTemplateStatus());
+    }
+
+    /**
+     * Sends the onboarding mails of a resource according to its type's onboarding policy. Under
+     * {@code review-first}, a verify that leaves the template as it was sends the resource's own mails.
+     */
+    private void sendOnboardingMails(JoinPoint joinPoint, Bundle bundle, String resourceType) {
+        if (bundle.getCatalogueId() != null) return;
+        if (statusUnchangedByVerify(joinPoint, bundle)) return;
+        OnboardingPolicy policy = policyService.getPolicy(resourceType);
+        if (policy == OnboardingPolicy.REVIEW_NONE) return;
+        OrganisationBundle provider = organisationService.get((String) bundle.getPayload().get("resourceOwner"), null);
+        logger.trace("Sending Registration emails");
+        if (policy == OnboardingPolicy.REVIEW_ALL) {
+            emailService.sendResourceOnboardingEmails(bundle, provider);
+        } else if (concernsTemplate(joinPoint, provider)) {
+            emailService.sendOnboardingEmailsToProviderAdmins(provider, bundle);
+        } else if (isVerify(joinPoint)) {
+            emailService.sendResourceOnboardingEmails(bundle, provider);
+        }
     }
 
     //region registration
@@ -103,7 +159,7 @@ public class MailManagementAspect {
     public void providerRegistrationEmails(final OrganisationBundle organisation) {
         logger.trace("Sending Registration emails");
         if (!organisation.getMetadata().isPublished() && organisation.getCatalogueId() == null) {
-            emailService.sendOnboardingEmailsToProviderAdmins(organisation, "providerManager");
+            emailService.sendOnboardingEmailsToProviderAdmins(organisation, null);
         }
     }
 
@@ -112,20 +168,7 @@ public class MailManagementAspect {
             "|| execution(* gr.uoa.di.madgik.resourcecatalogue.manager.ResourceCatalogueGenericManager.finalizeDraft(..))",
             returning = "service")
     public void providerRegistrationEmails(final JoinPoint joinPoint, final ServiceBundle service) {
-        if (service.getCatalogueId() != null) return;
-        if (statusUnchangedByVerify(joinPoint, service)) return;
-        OrganisationBundle provider = organisationService.get((String) service.getService().get("resourceOwner"), null);
-        OnboardingPolicy policy = policyService.getPolicy("service");
-        if (policy == OnboardingPolicy.REVIEW_NONE) return;
-        if (policy == OnboardingPolicy.REVIEW_ALL) {
-            // the resource is approved on its own, so the mails describe the resource and not the template
-            logger.trace("Sending Registration emails");
-            emailService.sendResourceOnboardingEmails(service, provider);
-            return;
-        }
-        if (isLaterThanTemplate(joinPoint, provider)) return;
-        logger.trace("Sending Registration emails");
-        emailService.sendOnboardingEmailsToProviderAdmins(provider, "serviceManager");
+        sendOnboardingMails(joinPoint, service, "service");
     }
 
     @AfterReturning(pointcut = "execution(* gr.uoa.di.madgik.resourcecatalogue.manager.DatasourceManager.verify(..))" +
@@ -133,20 +176,7 @@ public class MailManagementAspect {
             "|| execution(* gr.uoa.di.madgik.resourcecatalogue.manager.ResourceCatalogueGenericManager.finalizeDraft(..))",
             returning = "datasource")
     public void providerRegistrationEmails(final JoinPoint joinPoint, final DatasourceBundle datasource) {
-        if (datasource.getCatalogueId() != null) return;
-        if (statusUnchangedByVerify(joinPoint, datasource)) return;
-        OrganisationBundle provider = organisationService.get((String) datasource.getDatasource().get("resourceOwner"), null);
-        OnboardingPolicy policy = policyService.getPolicy("datasource");
-        if (policy == OnboardingPolicy.REVIEW_NONE) return;
-        if (policy == OnboardingPolicy.REVIEW_ALL) {
-            // the resource is approved on its own, so the mails describe the resource and not the template
-            logger.trace("Sending Registration emails");
-            emailService.sendResourceOnboardingEmails(datasource, provider);
-            return;
-        }
-        if (isLaterThanTemplate(joinPoint, provider)) return;
-        logger.trace("Sending Registration emails");
-        emailService.sendOnboardingEmailsToProviderAdmins(provider, "datasourceManager");
+        sendOnboardingMails(joinPoint, datasource, "datasource");
     }
 
     @AfterReturning(pointcut = "execution(* gr.uoa.di.madgik.resourcecatalogue.manager.TrainingResourceManager.verify(..))" +
@@ -154,20 +184,7 @@ public class MailManagementAspect {
             "|| execution(* gr.uoa.di.madgik.resourcecatalogue.manager.ResourceCatalogueGenericManager.finalizeDraft(..))",
             returning = "training")
     public void providerRegistrationEmails(final JoinPoint joinPoint, final TrainingResourceBundle training) {
-        if (training.getCatalogueId() != null) return;
-        if (statusUnchangedByVerify(joinPoint, training)) return;
-        OrganisationBundle provider = organisationService.get((String) training.getTrainingResource().get("resourceOwner"), null);
-        OnboardingPolicy policy = policyService.getPolicy("training_resource");
-        if (policy == OnboardingPolicy.REVIEW_NONE) return;
-        if (policy == OnboardingPolicy.REVIEW_ALL) {
-            // the resource is approved on its own, so the mails describe the resource and not the template
-            logger.trace("Sending Registration emails");
-            emailService.sendResourceOnboardingEmails(training, provider);
-            return;
-        }
-        if (isLaterThanTemplate(joinPoint, provider)) return;
-        logger.trace("Sending Registration emails");
-        emailService.sendOnboardingEmailsToProviderAdmins(provider, "trainingResourceManager");
+        sendOnboardingMails(joinPoint, training, "training_resource");
     }
 
     @AfterReturning(pointcut = "execution(* gr.uoa.di.madgik.resourcecatalogue.manager.DeployableApplicationManager.verify(..))" +
@@ -175,20 +192,7 @@ public class MailManagementAspect {
             "|| execution(* gr.uoa.di.madgik.resourcecatalogue.manager.ResourceCatalogueGenericManager.finalizeDraft(..))",
             returning = "deployableApplication")
     public void providerRegistrationEmails(final JoinPoint joinPoint, final DeployableApplicationBundle deployableApplication) {
-        if (deployableApplication.getCatalogueId() != null) return;
-        if (statusUnchangedByVerify(joinPoint, deployableApplication)) return;
-        OrganisationBundle provider = organisationService.get((String) deployableApplication.getDeployableApplication().get("resourceOwner"), null);
-        OnboardingPolicy policy = policyService.getPolicy("deployable_application");
-        if (policy == OnboardingPolicy.REVIEW_NONE) return;
-        if (policy == OnboardingPolicy.REVIEW_ALL) {
-            // the resource is approved on its own, so the mails describe the resource and not the template
-            logger.trace("Sending Registration emails");
-            emailService.sendResourceOnboardingEmails(deployableApplication, provider);
-            return;
-        }
-        if (isLaterThanTemplate(joinPoint, provider)) return;
-        logger.trace("Sending Registration emails");
-        emailService.sendOnboardingEmailsToProviderAdmins(provider, "deployableApplicationManager");
+        sendOnboardingMails(joinPoint, deployableApplication, "deployable_application");
     }
 
     @AfterReturning(pointcut = "execution(* gr.uoa.di.madgik.resourcecatalogue.manager.AdapterManager.verify(..))" +
@@ -196,20 +200,7 @@ public class MailManagementAspect {
             "|| execution(* gr.uoa.di.madgik.resourcecatalogue.manager.ResourceCatalogueGenericManager.finalizeDraft(..))",
             returning = "adapter")
     public void providerRegistrationEmails(final JoinPoint joinPoint, final AdapterBundle adapter) {
-        if (adapter.getCatalogueId() != null) return;
-        if (statusUnchangedByVerify(joinPoint, adapter)) return;
-        OrganisationBundle provider = organisationService.get((String) adapter.getAdapter().get("resourceOwner"), null);
-        OnboardingPolicy policy = policyService.getPolicy("adapter");
-        if (policy == OnboardingPolicy.REVIEW_NONE) return;
-        if (policy == OnboardingPolicy.REVIEW_ALL) {
-            // the resource is approved on its own, so the mails describe the resource and not the template
-            logger.trace("Sending Registration emails");
-            emailService.sendResourceOnboardingEmails(adapter, provider);
-            return;
-        }
-        if (isLaterThanTemplate(joinPoint, provider)) return;
-        logger.trace("Sending Registration emails");
-        emailService.sendOnboardingEmailsToProviderAdmins(provider, "adapterManager");
+        sendOnboardingMails(joinPoint, adapter, "adapter");
     }
 
     @AfterReturning(pointcut = "execution(* gr.uoa.di.madgik.resourcecatalogue.manager.InteroperabilityRecordManager.verify(..))" +
@@ -222,7 +213,9 @@ public class MailManagementAspect {
         OnboardingPolicy policy = policyService.getPolicy("interoperability_record");
         if (policy == OnboardingPolicy.REVIEW_NONE) return;
         OrganisationBundle provider = organisationService.get((String) guideline.getInteroperabilityRecord().get("resourceOwner"), null);
-        if (policy == OnboardingPolicy.REVIEW_FIRST && isLaterThanTemplate(joinPoint, provider)) return;
+        if (policy == OnboardingPolicy.REVIEW_FIRST && !isVerify(joinPoint) && !concernsTemplate(joinPoint, provider)) {
+            return;
+        }
         logger.trace("Sending Registration emails");
         emailService.sendInteroperabilityRecordOnboardingEmailsToPortalAdmins(guideline, provider);
     }

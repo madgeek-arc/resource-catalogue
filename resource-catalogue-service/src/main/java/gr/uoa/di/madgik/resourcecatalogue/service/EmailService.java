@@ -97,16 +97,20 @@ public class EmailService {
     }
 
     //region mail functionalities
+    /**
+     * Sends the onboarding mails of an Organisation, or of its template resource when {@code template} is given.
+     */
     @Async
-    public void sendOnboardingEmailsToProviderAdmins(OrganisationBundle organisationBundle,
-                                                     String afterReturningFrom) {
+    public void sendOnboardingEmailsToProviderAdmins(OrganisationBundle organisationBundle, Bundle template) {
         EmailService.EmailBasicInfo emailBasicInfoUser =
                 initializeEmail("organisationOnboardingForOrganisationAdmins.ftl", organisationBundle, null);
 
         EmailService.EmailBasicInfo emailBasicInfoAdmin =
                 initializeEmail("organisationOnboardingForPortalAdmins.ftl", organisationBundle, null);
 
-        Bundle template = resolveTemplateAndUpdateRoot(afterReturningFrom, organisationBundle, emailBasicInfoUser);
+        if (template != null) {
+            updateRootAccordingToResourceType(template, emailBasicInfoUser);
+        }
         emailBasicInfoAdmin.setRoot(emailBasicInfoUser.getRoot());
 
         // when the mail describes the organisation's template resource, the applicant is whoever registered
@@ -283,7 +287,7 @@ public class EmailService {
     /**
      * Sends the application-received / approved / rejected mails of a resource that goes through approval on its
      * own, i.e. of a resource type with the {@code review-all} onboarding policy. Unlike
-     * {@link #sendOnboardingEmailsToProviderAdmins(OrganisationBundle, String)}, the mails describe the resource
+     * {@link #sendOnboardingEmailsToProviderAdmins(OrganisationBundle, Bundle)}, the mails describe the resource
      * itself and not the Organisation's template.
      */
     @Async
@@ -395,36 +399,6 @@ public class EmailService {
     private String getProviderAdminsSubjectForInteroperabilityRecordOnboarding(
             InteroperabilityRecordBundle interoperabilityRecordBundle) {
         return getSubjectForResourceOnboarding(interoperabilityRecordBundle, false, false);
-    }
-
-    private Bundle firstResourceOfProvider(ResourceCatalogueGenericManager<? extends Bundle> manager,
-                                           String providerId) {
-        FacetFilter ff = createFacetFilter();
-        ff.addFilter("resource_owner", providerId);
-        ff.addFilter("draft", false);
-        return manager.getAll(ff).getResults().stream().findFirst().orElse(null);
-    }
-
-    private Bundle resolveTemplateAndUpdateRoot(String source,
-                                              OrganisationBundle organisationBundle,
-                                              EmailService.EmailBasicInfo emailBasicInfoUser) {
-        // @Async threads carry no SecurityContext, so getAll(ff, auth) would silently restrict the search to
-        // approved and active resources and miss the pending template resource. Query without auth instead.
-        Bundle template = switch (source) {
-            case "serviceManager" -> firstResourceOfProvider(serviceManager, organisationBundle.getId());
-            case "datasourceManager" -> firstResourceOfProvider(datasourceManager, organisationBundle.getId());
-            case "trainingResourceManager" ->
-                    firstResourceOfProvider(trainingResourceManager, organisationBundle.getId());
-            case "deployableApplicationManager" ->
-                    firstResourceOfProvider(deployableApplicationManager, organisationBundle.getId());
-            case "adapterManager" -> firstResourceOfProvider(adapterManager, organisationBundle.getId());
-            default -> null;
-        };
-
-        if (template != null) {
-            updateRootAccordingToResourceType(template, emailBasicInfoUser);
-        }
-        return template;
     }
 
     /**

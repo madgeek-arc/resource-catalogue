@@ -141,9 +141,10 @@ public class AdapterManager extends ResourceCatalogueGenericManager<AdapterBundl
             throw new ValidationException(String.format("Vocabulary %s does not consist a Resource State!", status));
         }
         AdapterBundle existing = get(id);
+        String previousStatus = existing.getStatus();
         existing.markOnboard(status, active, UserInfo.of(auth), null);
 
-        templateHandler.syncTemplateStatus(getResourceTypeName(), existing, status, auth);
+        templateHandler.syncTemplateStatus(getResourceTypeName(), existing, previousStatus, status, auth);
 
         logger.info("Verifying Adapter: {}", existing);
         return genericResourceService.update(getResourceTypeName(), existing);

@@ -57,35 +57,38 @@ public class OnboardingTemplateHandler {
     }
 
     /**
-     * Mirrors a resource's new onboarding status to the Organisation's {@code templateStatus}
-     * ({@code pending template}, {@code approved template}, {@code rejected template}). A rejection only counts
-     * when the template is the one pending, so rejecting a later resource leaves an approved template alone.
+     * Mirrors a verified resource's new onboarding status to the Organisation's {@code templateStatus}
+     * ({@code pending template}, {@code approved template}, {@code rejected template}) while the template is not
+     * yet approved. Once it is approved, verifying any resource leaves {@code templateStatus} alone. A rejection
+     * only counts while the template is pending.
      * <p>
      * For a type that is not {@code review-first} this only settles a template left {@code pending} by a policy
      * change, see {@link #settleOrphanedTemplate}.
+     *
+     * @param previousStatus the resource's status before the verify
+     * @param status         the status the resource is verified to
      */
-    public void syncTemplateStatus(String resourceType, Bundle resource, String status, Authentication auth) {
+    public void syncTemplateStatus(String resourceType, Bundle resource, String previousStatus, String status,
+                                   Authentication auth) {
         if (!isReviewFirst(resourceType)) {
-            settleOrphanedTemplate(resource, status, auth);
+            settleOrphanedTemplate(resource, previousStatus, status, auth);
             return;
         }
         OrganisationBundle provider = organisationService.get(resourceOwner(resource), resource.getCatalogueId());
-        switch (status) {
-            case "pending":
-                provider.setTemplateStatus("pending template");
-                break;
-            case "approved":
-                provider.setTemplateStatus("approved template");
-                break;
-            case "rejected":
-                // only the template can be rejected; rejecting a later resource must not reopen the gate
-                if ("pending template".equals(provider.getTemplateStatus())) {
-                    provider.setTemplateStatus("rejected template");
-                }
-                break;
-            default:
-                break;
+        String current = provider.getTemplateStatus();
+        if ("approved template".equals(current)) {
+            return;
         }
+        String next = switch (status) {
+            case "pending" -> "pending template";
+            case "approved" -> "approved template";
+            case "rejected" -> "pending template".equals(current) ? "rejected template" : current;
+            default -> current;
+        };
+        if (next == null || next.equals(current)) {
+            return;
+        }
+        provider.setTemplateStatus(next);
         organisationService.update(provider, "system update", auth);
     }
 
@@ -124,7 +127,7 @@ public class OnboardingTemplateHandler {
      * type that still is {@code review-first} for good. The verification then settles the template, provided no
      * pending template of a current {@code review-first} type is left, which this verification could not be.
      */
-    private void settleOrphanedTemplate(Bundle resource, String status, Authentication auth) {
+    private void settleOrphanedTemplate(Bundle resource, String previousStatus, String status, Authentication auth) {
         if (!"approved".equals(status) && !"rejected".equals(status)) {
             return;
         }

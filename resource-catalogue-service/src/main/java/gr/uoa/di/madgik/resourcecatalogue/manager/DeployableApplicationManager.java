@@ -109,9 +109,10 @@ public class DeployableApplicationManager extends ResourceCatalogueGenericManage
             throw new ValidationException(String.format("Vocabulary %s does not consist a Resource State!", status));
         }
         DeployableApplicationBundle existing = get(id);
+        String previousStatus = existing.getStatus();
         existing.markOnboard(status, active, UserInfo.of(auth), null);
 
-        templateHandler.syncTemplateStatus(getResourceTypeName(), existing, status, auth);
+        templateHandler.syncTemplateStatus(getResourceTypeName(), existing, previousStatus, status, auth);
 
         logger.info("Verifying Deployable Application: {}", existing);
         return genericResourceService.update(getResourceTypeName(), existing);
