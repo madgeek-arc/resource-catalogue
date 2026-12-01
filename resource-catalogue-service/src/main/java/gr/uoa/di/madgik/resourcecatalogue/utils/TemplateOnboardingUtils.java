@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class TemplateOnboardingUtils {
@@ -36,22 +37,44 @@ public final class TemplateOnboardingUtils {
     public static <T extends Bundle> Bundle getTemplate(String providerId, Authentication auth,
                                                         ResourceCatalogueGenericService<T> service,
                                                         VocabularyService vocabularyService) {
+        List<Bundle> pending = pendingOf(service.getAll(pendingFilter(providerId), auth).getResults(),
+                vocabularyService);
+        return pending.isEmpty() ? null : pending.getFirst();
+    }
+
+    /**
+     * The unpublished resources of {@code providerId} that {@code service} holds with status {@code pending}, oldest
+     * first, read without any access restriction.
+     */
+    public static <T extends Bundle> List<Bundle> getPendingResources(String providerId,
+                                                                      ResourceCatalogueGenericService<T> service,
+                                                                      VocabularyService vocabularyService) {
+        return pendingOf(service.getAll(pendingFilter(providerId)).getResults(), vocabularyService);
+    }
+
+    private static FacetFilter pendingFilter(String providerId) {
         FacetFilter ff = new FacetFilter();
         ff.addFilter("resource_owner", providerId);
         ff.addFilter("published", false);
-        List<T> results = service.getAll(ff, auth).getResults();
+        ff.addFilter("status", "pending");
+        ff.setQuantity(Integer.MAX_VALUE);
+        ff.addOrderBy("registeredAt", "asc");
+        return ff;
+    }
+
+    private static <T extends Bundle> List<Bundle> pendingOf(List<T> results, VocabularyService vocabularyService) {
         if (results == null) {
-            return null;
+            return List.of();
         }
+        String pending = vocabularyService.get("pending").getId();
+        List<Bundle> pendingResources = new ArrayList<>();
         for (T bundle : results) {
             if (bundle.getStatus() == null || bundle.getStatus().isBlank()) {
-                logger.debug("Datasource has null status.");
-            } else {
-                if (bundle.getStatus().equals(vocabularyService.get("pending").getId())) {
-                    return bundle;
-                }
+                logger.debug("Resource {} has no status", bundle.getId());
+            } else if (bundle.getStatus().equals(pending)) {
+                pendingResources.add(bundle);
             }
         }
-        return null;
+        return pendingResources;
     }
 }
