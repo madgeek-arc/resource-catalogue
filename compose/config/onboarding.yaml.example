@@ -9,6 +9,8 @@
 #   review-none   -> every resource is approved immediately
 #
 # Every type below must be set. Organisation and Catalogue onboarding is not configurable.
+#
+# Do not change a policy lightly on a live deployment: Organisations with pending resources can be left in an inconsistent template state.
 catalogue:
   onboarding:
     policy:
