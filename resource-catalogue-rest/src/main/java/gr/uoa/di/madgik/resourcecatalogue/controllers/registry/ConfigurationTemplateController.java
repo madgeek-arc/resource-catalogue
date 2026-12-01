@@ -47,6 +47,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -338,11 +339,30 @@ public class ConfigurationTemplateController {
         if (isBlankText(model.getDescription())) {
             throw new ValidationException("Field 'description' is mandatory");
         }
+        normaliseSections(model);
         Set<String> seen = new HashSet<>();
         if (model.getSections() != null) {
             for (Section section : model.getSections()) {
                 collectFieldNames(section, seen);
             }
+        }
+    }
+
+    // The instance validation reads the instance under the name of the model's only section and only looks at
+    // fields placed in its subsections, so enforce that shape server-side.
+    private void normaliseSections(Model model) {
+        if (model.getSections() == null || model.getSections().size() != 1) {
+            throw new ValidationException("The model must have exactly one section");
+        }
+        Section section = model.getSections().getFirst();
+        if (!"configurationTemplateInstance".equals(section.getName())) {
+            throw new ValidationException("The name of the model's section must be 'configurationTemplateInstance'");
+        }
+        if (section.getFields() != null && !section.getFields().isEmpty()) {
+            throw new ValidationException("Fields must be placed inside subsections");
+        }
+        if (section.getSubSections() == null) {
+            section.setSubSections(new ArrayList<>());
         }
     }
 
