@@ -86,6 +86,7 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     @Override
     public ConfigurationTemplateInstanceBundle update(ConfigurationTemplateInstanceBundle bundle, String comment, Authentication auth) {
         ConfigurationTemplateInstanceBundle existing = get(bundle.getId(), bundle.getCatalogueId());
+        restoreSystemFields(bundle, existing);
         // check if there are actual changes in the Service
         if (bundle.equals(existing)) {
             return bundle;
@@ -106,6 +107,7 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
                     "ConfigurationTemplateInstance is related");
         }
 
+        setNodePid(bundle);
         //FIXME: should pass validation
         return genericResourceService.update(getResourceTypeName(), bundle, false);
     }
@@ -188,6 +190,20 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
         ff.setQuantity(10000);
         ff.addFilter("published", false);
         return ff;
+    }
+
+    // A PUT replaces the whole instance, so a client may omit the system fields. Keep them from the stored instance.
+    private void restoreSystemFields(ConfigurationTemplateInstanceBundle bundle,
+                                     ConfigurationTemplateInstanceBundle existing) {
+        Map<String, Object> instance = bundle.getConfigurationTemplateInstance();
+        Map<String, Object> stored = existing.getConfigurationTemplateInstance();
+        for (String key : List.of("resourceId", "configurationTemplateId", "nodePID")) {
+            Object value = instance.get(key);
+            if (value == null || value.toString().isBlank()) {
+                instance.put(key, stored.get(key));
+            }
+        }
+        instance.put("id", existing.getId());
     }
 
     private void requireSystemFields(ConfigurationTemplateInstanceBundle cti) {

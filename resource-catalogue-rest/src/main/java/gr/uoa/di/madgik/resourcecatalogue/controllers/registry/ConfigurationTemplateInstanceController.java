@@ -21,6 +21,7 @@ import gr.uoa.di.madgik.registry.annotation.BrowseParameters;
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
 import gr.uoa.di.madgik.registry.domain.Paging;
 import gr.uoa.di.madgik.resourcecatalogue.annotations.BrowseCatalogue;
+import gr.uoa.di.madgik.catalogue.exception.ValidationException;
 import gr.uoa.di.madgik.resourcecatalogue.domain.ConfigurationTemplateInstanceBundle;
 import gr.uoa.di.madgik.resourcecatalogue.service.ConfigurationTemplateInstanceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -157,6 +158,9 @@ public class ConfigurationTemplateInstanceController
     public ResponseEntity<?> update(@RequestBody LinkedHashMap<String, Object> cti,
                                     @RequestParam(required = false) String comment,
                                     @Parameter(hidden = true) Authentication auth) {
+        if (cti.get("id") == null || cti.get("id").toString().isBlank()) {
+            throw new ValidationException("Field 'id' is mandatory");
+        }
         String id = cti.get("id").toString();
         ConfigurationTemplateInstanceBundle bundle = service.get(id);
         bundle.setConfigurationTemplateInstance(cti);
