@@ -330,7 +330,7 @@ public class ConfigurationTemplateController {
     // only group fields in the UI. So the top-level field names of all (sub)sections end up as sibling
     // keys of the same JSON object and must not clash with the system fields or with each other.
     private static final Set<String> RESERVED_FIELD_NAMES =
-            Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "description", "catalogueId");
+            Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "catalogueId");
 
     private void validateModelFieldNames(Model model) {
         if (isBlankText(model.getName())) {
