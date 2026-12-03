@@ -326,11 +326,11 @@ public class ConfigurationTemplateController {
     }
 
     //helper
-    // Instances are stored flat ({id, resourceId, ...userFields}); the sections/subsections of the model
-    // only group fields in the UI. So the top-level field names of all (sub)sections end up as sibling
-    // keys of the same JSON object and must not clash with the system fields or with each other.
+    // Instances are stored as {id, resourceId, ..., payload: {...userFields}}; the sections/subsections of the
+    // model only group fields in the UI. So the top-level field names of all (sub)sections end up as sibling
+    // keys of the same 'payload' object and must not clash with each other (nor with the reserved names).
     private static final Set<String> RESERVED_FIELD_NAMES =
-            Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "catalogueId");
+            Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "catalogueId", "payload");
 
     private void validateModelFieldNames(Model model) {
         if (isBlankText(model.getName())) {

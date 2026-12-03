@@ -109,7 +109,52 @@ class ConfigurationTemplateInstanceManagerUnitTest {
                 .containsEntry("resourceId", "res/1")
                 .containsEntry("configurationTemplateId", CT_ID)
                 .containsEntry("nodePID", "node/1")
-                .containsEntry("title", "hello");
+                .containsEntry("payload", java.util.Map.of("title", "hello"))
+                .doesNotContainKey("title");
+    }
+
+    @Test
+    void instanceAlreadyUnderPayload_isNotWrappedTwice() {
+        stubTemplate("m-1", model("m-1", field("title", true)));
+        ConfigurationTemplateInstanceBundle bundle = instance("payload", new LinkedHashMap<>(java.util.Map.of("title", "hi")));
+
+        assertThat(validateAndGet(bundle)).containsEntry("payload", java.util.Map.of("title", "hi"));
+    }
+
+    @Test
+    void storedInstanceWithNullLeftoverNextToPayload_isNotWrappedTwice() {
+        stubTemplate("m-1", model("m-1", field("title", true)));
+        ConfigurationTemplateInstanceBundle bundle = instance("payload", new LinkedHashMap<>(java.util.Map.of("title", "hi")));
+        bundle.getConfigurationTemplateInstance().put("description", null);
+
+        assertThat(validateAndGet(bundle))
+                .containsEntry("payload", java.util.Map.of("title", "hi"))
+                .doesNotContainKey("description");
+    }
+
+    @Test
+    void userFieldNextToPayload_isNotMistakenForAWrappedInstance() {
+        // a non-null key besides 'payload' is user data: it is wrapped, not silently dropped
+        stubTemplate("m-1", model("m-1", field("title", false)));
+        ConfigurationTemplateInstanceBundle bundle = instance("payload", new LinkedHashMap<>(java.util.Map.of("title", "hi")));
+        bundle.getConfigurationTemplateInstance().put("title", "other");
+
+        assertThatThrownBy(() -> validate(bundle)).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void nullItemsOfMultivaluedFields_areRemoved() {
+        UiField sets = field("sets", false);
+        sets.getTypeInfo().setMultiplicity(true);
+        stubTemplate("m-1", model("m-1", sets));
+        java.util.List<Object> value = new java.util.ArrayList<>();
+        value.add(null);
+        value.add("a");
+
+        assertThat(validateAndGet(instance("sets", value)))
+                .containsEntry("payload", java.util.Map.of("sets", List.of("a")));
+        assertThat(validateAndGet(instance("sets", java.util.Collections.singletonList(null))))
+                .containsEntry("payload", java.util.Map.of("sets", List.of()));
     }
 
     @Test
@@ -134,14 +179,14 @@ class ConfigurationTemplateInstanceManagerUnitTest {
         // two models share the resource type; the one referenced by the template must be used
         stubTemplate("m-2", model("m-2", field("other", false)));
 
-        assertThat(validateAndGet(instance("other", "x"))).containsEntry("other", "x");
+        assertThat(validateAndGet(instance("other", "x"))).containsEntry("payload", java.util.Map.of("other", "x"));
     }
 
     @Test
     void legacyModelWithPayloadComposite_isNotValidated() {
         stubTemplate("m-old", model("m-old", field("payload", false)));
 
-        assertThat(validateAndGet(instance("anything", "x"))).containsEntry("anything", "x");
+        assertThat(validateAndGet(instance("anything", "x"))).containsEntry("payload", java.util.Map.of("anything", "x"));
     }
 
     @Test

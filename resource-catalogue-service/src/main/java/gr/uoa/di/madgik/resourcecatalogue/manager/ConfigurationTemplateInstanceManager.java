@@ -59,6 +59,8 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     private final FederationLinkageService federationLinkageService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private static final String PAYLOAD = "payload";
+
     // keys of an instance that are managed by the catalogue and are not part of the template's form model
     private static final Set<String> SYSTEM_FIELDS =
             Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "catalogueId");
@@ -223,22 +225,27 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     private void validateAgainstTemplateModel(ConfigurationTemplateInstanceBundle bundle) {
         Map<String, Object> instance = bundle.getConfigurationTemplateInstance();
         String templateId = instance.get("configurationTemplateId").toString();
+        // everything that is not a system field is the user's data and is stored under 'payload'
+        @SuppressWarnings("unchecked")
+        LinkedHashMap<String, Object> userFields =
+                (LinkedHashMap<String, Object>) withoutNullItems(extractUserFields(instance));
         Model model = resolveTemplateModel(templateId);
         if (isLegacyModel(model)) {
             logger.warn("Skipping validation of instance for Configuration Template '{}': its model still uses the " +
                     "old payload structure", templateId);
-            return;
+        } else {
+            // the validator expects the instance under the name of the model's single section
+            String sectionName = model.getSections().getFirst().getName();
+            LinkedHashMap<String, Object> wrapper = new LinkedHashMap<>();
+            wrapper.put(sectionName, userFields);
+            Map<?, ?> validated = modelResponseValidator.validate(wrapper, model);
+            Object validatedFields = validated != null ? validated.get(sectionName) : null;
+            if (validatedFields instanceof Map<?, ?> fields) {
+                userFields = new LinkedHashMap<>();
+                LinkedHashMap<String, Object> target = userFields;
+                fields.forEach((k, v) -> target.put(String.valueOf(k), v));
+            }
         }
-
-        // the validator expects the instance under the name of the model's single section
-        String sectionName = model.getSections().getFirst().getName();
-        LinkedHashMap<String, Object> userFields = new LinkedHashMap<>(instance);
-        SYSTEM_FIELDS.forEach(userFields::remove);
-        LinkedHashMap<String, Object> wrapper = new LinkedHashMap<>();
-        wrapper.put(sectionName, userFields);
-
-        Map<?, ?> validated = modelResponseValidator.validate(wrapper, model);
-        Object validatedFields = validated != null ? validated.get(sectionName) : null;
 
         LinkedHashMap<String, Object> result = new LinkedHashMap<>();
         SYSTEM_FIELDS.forEach(key -> {
@@ -246,10 +253,39 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
                 result.put(key, instance.get(key));
             }
         });
-        if (validatedFields instanceof Map<?, ?> fields) {
-            fields.forEach((k, v) -> result.put(String.valueOf(k), v));
-        }
+        result.put(PAYLOAD, userFields);
         bundle.setConfigurationTemplateInstance(result);
+    }
+
+    // A multivalued field of the form always shows one entry, so an untouched one is submitted as [null].
+    // Null items carry no data: remove them from every list, nested ones included.
+    private static Object withoutNullItems(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> copy = new LinkedHashMap<>();
+            map.forEach((k, v) -> copy.put(String.valueOf(k), withoutNullItems(v)));
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copy = new ArrayList<>();
+            list.stream().filter(Objects::nonNull).forEach(item -> copy.add(withoutNullItems(item)));
+            return copy;
+        }
+        return value;
+    }
+
+    // Clients send the user fields next to the system fields; an instance that already carries them
+    // under 'payload' (stored instances sent back by a client, bulk imports) is accepted as is. Such an instance may
+    // still hold null leftovers next to 'payload' (e.g. the old unused 'description'), which are not user fields.
+    private LinkedHashMap<String, Object> extractUserFields(Map<String, Object> instance) {
+        LinkedHashMap<String, Object> userFields = new LinkedHashMap<>(instance);
+        SYSTEM_FIELDS.forEach(userFields::remove);
+        if (userFields.get(PAYLOAD) instanceof Map<?, ?> existing &&
+                userFields.entrySet().stream().allMatch(e -> PAYLOAD.equals(e.getKey()) || e.getValue() == null)) {
+            LinkedHashMap<String, Object> unwrapped = new LinkedHashMap<>();
+            existing.forEach((k, v) -> unwrapped.put(String.valueOf(k), v));
+            return unwrapped;
+        }
+        return userFields;
     }
 
     private Model resolveTemplateModel(String templateId) {
@@ -265,6 +301,9 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
         }
     }
 
+    // TODO(remove): delete isLegacyModel (and its validation-skip branch and unit test) once every node has run the
+    //  v6_5 configuration-template model migration; until then, models still carrying the system fields and a
+    //  'payload' composite are not validated.
     // models created before instances became flat still carry the system fields and a 'payload' composite
     private boolean isLegacyModel(Model model) {
         if (model.getSections() == null || model.getSections().isEmpty()) {

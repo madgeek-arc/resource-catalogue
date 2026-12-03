@@ -171,10 +171,11 @@ public class ConfigurationTemplateInstanceController
 
     @Operation(summary = "Deletes the Configuration Template Instance with the given id.")
     @DeleteMapping(path = "{prefix}/{suffix}")
-    @PreAuthorize("@securityService.hasWriteAccess()")
+    @PreAuthorize("@securityService.hasWriteAccess() or @securityService.isResourceAdmin(#auth, " +
+            "@configurationTemplateInstanceManager.get(#prefix + '/' + #suffix).configurationTemplateInstance['resourceId'])")
     public ResponseEntity<?> delete(@PathVariable String prefix,
                                     @PathVariable String suffix,
-                                    @SuppressWarnings("unused") @Parameter(hidden = true) Authentication auth) {
+                                    @Parameter(hidden = true) Authentication auth) {
         String id = prefix + "/" + suffix;
         ConfigurationTemplateInstanceBundle bundle = service.get(id);
 
