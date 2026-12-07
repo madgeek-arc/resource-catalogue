@@ -26,7 +26,11 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "pid",
+          "pidSchema"
+        ]
       }
     },
     "nodePID": {
@@ -128,7 +132,11 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "scientificDomain",
+          "scientificSubdomain"
+        ]
       }
     },
     "creators": {
@@ -217,6 +225,7 @@
   "additionalProperties": false,
   "required": [
     "name",
+    "urls",
     "nodePID",
     "description",
     "publishingDate",
