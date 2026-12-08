@@ -19,8 +19,6 @@ package gr.uoa.di.madgik.resourcecatalogue.service;
 
 import gr.uoa.di.madgik.resourcecatalogue.domain.Event;
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
-import gr.uoa.di.madgik.resourcecatalogue.dto.PlaceCount;
-import gr.uoa.di.madgik.resourcecatalogue.dto.Value;
 
 import java.util.Arrays;
 import java.time.Instant;
@@ -118,31 +116,6 @@ public interface StatisticsService {
         }
 
     }
-
-    /**
-     * List of Place names and total number of Services offered by the specified Provider.
-     *
-     * @param providerId Provider ID
-     * @return {@link List}&lt;{@link PlaceCount}&gt;
-     */
-    List<PlaceCount> servicesPerPlace(String providerId);
-
-    /**
-     * List of Place names and total number of Services offered by the specified Provider.
-     *
-     * @param providerId Provider ID
-     * @param place      Place
-     * @return {@link List}&lt;{@link Value}&gt;
-     */
-    List<Value> servicesByPlace(String providerId, String place);
-
-    /**
-     * Providing the Provider's ID, get the relation between all his Services and their respective countries.
-     *
-     * @param id Provider ID
-     * @return {@link List}&lt;{@link MapValues}&gt;
-     */
-    List<MapValues> mapServicesToGeographicalAvailability(String id);
 
     /**
      * Get the relation between all the Services and their Coordinating Country.

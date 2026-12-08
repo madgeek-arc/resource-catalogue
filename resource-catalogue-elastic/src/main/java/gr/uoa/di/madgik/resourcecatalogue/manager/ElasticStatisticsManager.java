@@ -34,7 +34,6 @@ import gr.uoa.di.madgik.resourcecatalogue.domain.Event;
 import gr.uoa.di.madgik.resourcecatalogue.domain.OrganisationBundle;
 import gr.uoa.di.madgik.resourcecatalogue.domain.ServiceBundle;
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
-import gr.uoa.di.madgik.resourcecatalogue.dto.PlaceCount;
 import gr.uoa.di.madgik.resourcecatalogue.dto.Value;
 import gr.uoa.di.madgik.resourcecatalogue.service.Analytics;
 import gr.uoa.di.madgik.resourcecatalogue.service.OrganisationService;
@@ -321,21 +320,6 @@ public class ElasticStatisticsManager implements StatisticsService {
             case MONTH -> date.plusMonths(1);
             case YEAR -> date.plusYears(1);
         };
-    }
-
-    @Override
-    public List<PlaceCount> servicesPerPlace(String providerId) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public List<Value> servicesByPlace(String providerId, String place) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public List<MapValues> mapServicesToGeographicalAvailability(String providerId) {
-        throw new UnsupportedOperationException("Not implemented");
     }
 
     @Override

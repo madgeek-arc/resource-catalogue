@@ -18,9 +18,8 @@ package gr.uoa.di.madgik.resourcecatalogue.controllers;
 
 
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
-import gr.uoa.di.madgik.resourcecatalogue.dto.PlaceCount;
-import gr.uoa.di.madgik.resourcecatalogue.dto.Value;
 import gr.uoa.di.madgik.resourcecatalogue.service.StatisticsService;
+import gr.uoa.di.madgik.resourcecatalogue.service.UserspaceStatisticsService;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,9 +40,24 @@ import java.util.Map;
 public class StatisticsController {
 
     private final StatisticsService statisticsService;
+    private final UserspaceStatisticsService userspaceStatisticsService;
 
-    StatisticsController(StatisticsService statisticsService) {
+    StatisticsController(StatisticsService statisticsService,
+                         UserspaceStatisticsService userspaceStatisticsService) {
         this.statisticsService = statisticsService;
+        this.userspaceStatisticsService = userspaceStatisticsService;
+    }
+
+    @GetMapping(path = "provider/usage/{prefix}/{suffix}")
+    public ResponseEntity<Map<String, Object>> providerUsage(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
+                                                             @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix) {
+        return new ResponseEntity<>(userspaceStatisticsService.getProviderStatistics(prefix + "/" + suffix), HttpStatus.OK);
+    }
+
+    @GetMapping(path = "service/usage/{prefix}/{suffix}")
+    public ResponseEntity<Map<String, Object>> serviceUsage(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
+                                                            @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix) {
+        return new ResponseEntity<>(userspaceStatisticsService.getServiceStatistics(prefix + "/" + suffix), HttpStatus.OK);
     }
 
     @Deprecated(forRemoval = true)
@@ -97,12 +111,6 @@ public class StatisticsController {
 //        throw new UnsupportedOperationException("Method has been removed");
     }
 
-    //    @Operation(summary = "Providing the Provider's id, get the relation between all his services and their respective countries.")
-    @GetMapping(path = "provider/mapServicesToGeographicalAvailability")
-    public ResponseEntity<List<MapValues>> mapServicesToGeographicalAvailability(@RequestParam(required = false) String providerId) {
-        return new ResponseEntity<>(statisticsService.mapServicesToGeographicalAvailability(providerId), HttpStatus.OK);
-    }
-
     //    @Operation(summary = "Get a relation between all Services and their Coordinating Country")
     @GetMapping(path = "provider/mapServicesToProviderCountry")
     public ResponseEntity<List<MapValues>> mapServicesToProviderCountry() {
@@ -114,19 +122,6 @@ public class StatisticsController {
     public ResponseEntity<List<MapValues>> mapServicesToVocabulary(@RequestParam(required = false) String providerId,
                                                                    @RequestParam String vocabulary) {
         return new ResponseEntity<>(statisticsService.mapServicesToVocabulary(providerId, vocabulary), HttpStatus.OK);
-    }
-
-    //    @Operation(summary = "Get a list of places and their corresponding number of Services offered by the specified provider.")
-    @GetMapping(path = "provider/servicesPerPlace")
-    public ResponseEntity<List<PlaceCount>> servicesPerPlace(@RequestParam(required = false) String providerId) {
-        return new ResponseEntity<>(statisticsService.servicesPerPlace(providerId), HttpStatus.OK);
-    }
-
-    //    @Operation(summary = "Get a list of places and their corresponding Services offered by the specified provider.")
-    @GetMapping(path = "provider/servicesByPlace")
-    public ResponseEntity<List<Value>> servicesByPlace(@RequestParam(required = false) String providerId,
-                                                       @RequestParam(required = false) String place) {
-        return new ResponseEntity<>(statisticsService.servicesByPlace(providerId, place), HttpStatus.OK);
     }
 
     @Deprecated(forRemoval = true)
@@ -149,21 +144,4 @@ public class StatisticsController {
         return new ResponseEntity<>(statisticsService.addToProject(id, by), HttpStatus.OK);
     }
 
-    @Deprecated(forRemoval = true)
-    @GetMapping(path = "trainingResource/visits/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> trainingResourceVisits(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                                       @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                                       @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-//        return new ResponseEntity<>(statisticsService.visits(id, by), HttpStatus.OK);
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    @GetMapping(path = "trainingResource/addToProject/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> trainingResourceAddToProject(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                                             @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                                             @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.addToProject(id, by), HttpStatus.OK);
-    }
 }
