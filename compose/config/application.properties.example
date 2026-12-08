@@ -156,6 +156,10 @@ matomo.host=
 matomo.token=
 matomo.site-id=
 
+## Userspace Statistics ##
+userspace-statistics.url=
+userspace-statistics.token=
+
 ## OpenAIRE Datasource Properties ##
 openaire.ds.api=
 openaire.ds.metrics=
