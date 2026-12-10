@@ -20,7 +20,6 @@ import gr.uoa.di.madgik.federation.search.aggregator.client.SearchAggregatorClie
 import gr.uoa.di.madgik.registry.domain.ScoredResult;
 import gr.uoa.di.madgik.resourcecatalogue.config.properties.CatalogueProperties;
 import gr.uoa.di.madgik.resourcecatalogue.config.properties.FederationDuplicateCheckProperties;
-import gr.uoa.di.madgik.resourcecatalogue.config.properties.ResourceProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,7 +87,7 @@ public class FederationSimilarityClient {
         if (!Boolean.TRUE.equals(federationProperties.isEnabled())) {
             return Collections.emptyList();
         }
-        String federationPath = federationPathFor(resourceType);
+        String federationPath = catalogueProperties.getFederationPath(resourceType);
         if (federationPath == null) {
             return Collections.emptyList();
         }
@@ -114,15 +113,6 @@ public class FederationSimilarityClient {
             out.add(ScoredResult.of(result.getScore(), new LinkedHashMap<>(result.getResult())));
         }
         return out;
-    }
-
-    private String federationPathFor(String resourceType) {
-        try {
-            ResourceProperties rp = catalogueProperties.getResourcePropertiesForResourceType(resourceType);
-            return rp != null ? rp.getFederationPath() : null;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
 }
