@@ -1,12 +1,18 @@
 package gr.uoa.di.madgik.resourcecatalogue.utils;
 
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
+import gr.uoa.di.madgik.resourcecatalogue.domain.Bundle;
 import gr.uoa.di.madgik.resourcecatalogue.domain.OrganisationBundle;
 import gr.uoa.di.madgik.resourcecatalogue.dto.CatalogueResources;
+import gr.uoa.di.madgik.resourcecatalogue.dto.CatalogueValue;
+import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
 import gr.uoa.di.madgik.resourcecatalogue.service.*;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Service
 public class CatalogueResourceAggregator {
@@ -138,6 +144,55 @@ public class CatalogueResourceAggregator {
                 adapterService.getAll(ff).getResults(),
                 deployableApplicationService.getAll(ff).getResults()
         );
+    }
+
+    /**
+     * Collect the Organisations hosted by the given Hosting Legal Entity, along with their Services,
+     * Training Resources and Interoperability Records, as lists of {ID, Name, Catalogue ID} grouped by type.
+     */
+    public List<MapValues<CatalogueValue>> getAllResourcesUnderHLE(String hle, Authentication auth) {
+        FacetFilter ff = new FacetFilter();
+        ff.setQuantity(Integer.MAX_VALUE);
+        ff.addFilter("hosting_legal_entity", hle);
+        ff.addFilter("published", false);
+        ff.addFilter("draft", false);
+        List<OrganisationBundle> organisations = organisationService.getAll(ff, auth).getResults();
+
+        List<Bundle> services = new ArrayList<>();
+        List<Bundle> trainingResources = new ArrayList<>();
+        List<Bundle> interoperabilityRecords = new ArrayList<>();
+        for (OrganisationBundle organisation : organisations) {
+            String id = organisation.getId();
+            String catalogueId = organisation.getCatalogueId();
+            services.addAll(serviceService
+                    .getAllEOSCResourcesOfAProvider(id, createFacetFilter(catalogueId), auth).getResults());
+            trainingResources.addAll(trainingResourceService
+                    .getAllEOSCResourcesOfAProvider(id, createFacetFilter(catalogueId), auth).getResults());
+            interoperabilityRecords.addAll(interoperabilityRecordService
+                    .getAllEOSCResourcesOfAProvider(id, createFacetFilter(catalogueId), auth).getResults());
+        }
+
+        List<MapValues<CatalogueValue>> result = new ArrayList<>();
+        result.add(toMapValues("organisation", organisations));
+        result.add(toMapValues("service", services));
+        result.add(toMapValues("training_resource", trainingResources));
+        result.add(toMapValues("interoperability_record", interoperabilityRecords));
+        return result;
+    }
+
+    private MapValues<CatalogueValue> toMapValues(String resourceType, List<? extends Bundle> bundles) {
+        List<CatalogueValue> values = new ArrayList<>();
+        for (Bundle bundle : bundles) {
+            CatalogueValue value = new CatalogueValue();
+            value.setId(bundle.getId());
+            value.setName((String) bundle.getPayload().get("name"));
+            value.setCatalogue(bundle.getCatalogueId());
+            values.add(value);
+        }
+        MapValues<CatalogueValue> mapValues = new MapValues<>();
+        mapValues.setKey(resourceType);
+        mapValues.setValues(values);
+        return mapValues;
     }
 
     private FacetFilter createFacetFilter(String catalogueId) {

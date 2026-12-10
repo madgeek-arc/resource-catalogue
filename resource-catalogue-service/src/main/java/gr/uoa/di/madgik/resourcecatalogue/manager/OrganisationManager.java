@@ -34,9 +34,7 @@ import gr.uoa.di.madgik.resourcecatalogue.utils.AuthenticationInfo;
 import gr.uoa.di.madgik.resourcecatalogue.utils.CatalogueResourceAggregator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,21 +50,12 @@ public class OrganisationManager extends ResourceCatalogueGenericManager<Organis
     private static final Logger logger = LoggerFactory.getLogger(OrganisationManager.class);
 
     private final GenericResourceService genericResourceService;
-    private final ServiceService serviceService;
     private final CatalogueResourceAggregator cascadeLifecycleService;
     private final EmailService emailService;
-
-    @Autowired
-    @Lazy
-    TrainingResourceService trainingResourceService;
-    @Autowired
-    @Lazy
-    InteroperabilityRecordService interoperabilityRecordService;
 
 
     public OrganisationManager(GenericResourceService genericResourceService,
                                VocabularyService vocabularyService,
-                               @Lazy ServiceService serviceService,
                                IdCreator idCreator,
                                SecurityService securityService,
                                CatalogueResourceAggregator cascadeLifecycleService,
@@ -74,7 +63,6 @@ public class OrganisationManager extends ResourceCatalogueGenericManager<Organis
                                WorkflowService workflowService) {
         super(genericResourceService, idCreator, securityService, vocabularyService, workflowService);
         this.genericResourceService = genericResourceService;
-        this.serviceService = serviceService;
         this.cascadeLifecycleService = cascadeLifecycleService;
         this.emailService = emailService;
     }
@@ -241,61 +229,9 @@ public class OrganisationManager extends ResourceCatalogueGenericManager<Organis
         return null;
     }
 
-    // TODO: get rid of this, replace with resource-specific method
     @Override
     public List<MapValues<CatalogueValue>> getAllResourcesUnderASpecificHLE(String hle, Authentication auth) {
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(Integer.MAX_VALUE);
-        ff.addFilter("hosting_legal_entity", hle);
-        ff.addFilter("published", false);
-        ff.addFilter("draft", false);
-        List<MapValues<CatalogueValue>> mapValuesList = new ArrayList<>();
-        List<OrganisationBundle> providers = getAll(ff, auth).getResults();
-        List<ServiceBundle> services = new ArrayList<>();
-        List<TrainingResourceBundle> trainingResources = new ArrayList<>();
-        List<InteroperabilityRecordBundle> interoperabilityRecords = new ArrayList<>();
-        createMapValuesForHLE(providers, "organisation", mapValuesList);
-        for (OrganisationBundle organisationBundle : providers) {
-            services.addAll(serviceService.getAllEOSCResourcesOfAProvider(organisationBundle.getId(),
-                    createFacetFilter(organisationBundle.getCatalogueId()), auth).getResults());
-            trainingResources.addAll(trainingResourceService.getAllEOSCResourcesOfAProvider(organisationBundle.getId(),
-                    createFacetFilter(organisationBundle.getCatalogueId()), auth).getResults());
-            interoperabilityRecords.addAll(interoperabilityRecordService.getAllEOSCResourcesOfAProvider(organisationBundle.getId(),
-                    createFacetFilter(organisationBundle.getCatalogueId()), auth).getResults());
-        }
-        createMapValuesForHLE(services, "service", mapValuesList);
-        createMapValuesForHLE(trainingResources, "training_resource", mapValuesList);
-        createMapValuesForHLE(interoperabilityRecords, "interoperability_record", mapValuesList);
-        return mapValuesList;
-    }
-
-    private FacetFilter createFacetFilter(String catalogueId) {
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(Integer.MAX_VALUE);
-        ff.addFilter("catalogue_id", catalogueId);
-        return ff;
-    }
-
-    private void createMapValuesForHLE(List<? extends Bundle> resources, String resourceType,
-                                       List<MapValues<CatalogueValue>> mapValuesList) {
-        MapValues<CatalogueValue> mapValues = new MapValues<>();
-        mapValues.setKey(resourceType);
-        List<CatalogueValue> valueList = new ArrayList<>();
-        for (Bundle obj : resources) {
-            CatalogueValue value = new CatalogueValue();
-            switch (resourceType) {
-                case "organisation", "service", "training_resource", "interoperability_record":
-                    value.setId(obj.getId());
-                    value.setName((String) obj.getPayload().get("name"));
-                    value.setCatalogue(obj.getCatalogueId());
-                    break;
-                default:
-                    break;
-            }
-            valueList.add(value);
-        }
-        mapValues.setValues(valueList);
-        mapValuesList.add(mapValues);
+        return cascadeLifecycleService.getAllResourcesUnderHLE(hle, auth);
     }
 
     private List<String> extractEmails(OrganisationBundle organisationBundle) {
