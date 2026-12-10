@@ -102,4 +102,27 @@
         <cve>CVE-2026-59318</cve>
     </suppress>
 
+    <!-- ===== DOMPurify 3.4.17 bundled in swagger-ui (springdoc-openapi-starter-webmvc-ui) =====
+         CVE-2026-144292: SAFE_FOR_TEMPLATES bypass in DOMPurify < 3.5.0 (sanitized output can
+         reassemble into a template expression when re-parsed). Only exploitable when the
+         sanitized output is re-parsed and compiled by a template engine (Vue in-DOM templates,
+         AngularJS). Fixed in DOMPurify 3.5.0, but it is minified inside swagger-ui-bundle.js so
+         it cannot be overridden on its own. As of 2026-12-07 the newest swagger-ui on Maven
+         Central (org.webjars:swagger-ui 5.36.0) still bundles 3.4.17, and springdoc 3.2.1 is the
+         newest springdoc. Temporary: expires 2026-12-21, after which the build fails again.
+         Revisit by then: bump springdoc.version once a swagger-ui bundling DOMPurify >= 3.5.0
+         is released. -->
+    <suppress until="2026-12-21Z">
+        <notes><![CDATA[
+            CVE-2026-144292: DOMPurify SAFE_FOR_TEMPLATES bypass (fixed in 3.5.0). DOMPurify
+            3.4.17 is minified inside swagger-ui-bundle.js / swagger-ui-es-bundle.js and cannot
+            be upgraded independently. No swagger-ui release bundling >= 3.5.0 exists as of
+            2026-12-07 (5.36.0 still ships 3.4.17). Exploitation requires sanitized output to be
+            re-parsed and compiled by a template engine. Temporary suppression, expires
+            2026-12-21.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:javascript/DOMPurify@3\.4\.17$</packageUrl>
+        <cve>CVE-2026-144292</cve>
+    </suppress>
+
 </suppressions>

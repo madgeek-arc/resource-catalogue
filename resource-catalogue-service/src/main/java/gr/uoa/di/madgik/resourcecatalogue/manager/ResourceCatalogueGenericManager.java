@@ -388,7 +388,8 @@ public abstract class ResourceCatalogueGenericManager<T extends Bundle> implemen
 
     //region helper
     public void blockResourceDeletion(String status, boolean isPublished) {
-        if (status.equals(vocabularyService.get("pending").getId())) {
+        // a bundle that was saved without a status is not under review, so it can be deleted
+        if (vocabularyService.get("pending").getId().equals(status)) {
             throw new ResourceException("You cannot delete a Template that is under review", HttpStatus.FORBIDDEN);
         }
         if (isPublished) {

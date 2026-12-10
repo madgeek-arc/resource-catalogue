@@ -191,7 +191,7 @@
                   "showLess": false
                 },
                 "placeholder": "use http:// or https://",
-                "mandatory": false,
+                "mandatory": true,
                 "immutable": true,
                 "display": {
                   "placement": null,
@@ -303,7 +303,7 @@
                       "showLess": false
                     },
                     "placeholder": null,
-                    "mandatory": false,
+                    "mandatory": true,
                     "immutable": true,
                     "display": {
                       "placement": null,
@@ -361,7 +361,7 @@
                       "showLess": false
                     },
                     "placeholder": null,
-                    "mandatory": false,
+                    "mandatory": true,
                     "immutable": true,
                     "display": {
                       "placement": null,
@@ -948,7 +948,7 @@
                       "showLess": false
                     },
                     "placeholder": null,
-                    "mandatory": false,
+                    "mandatory": true,
                     "immutable": true,
                     "display": {
                       "placement": null,
@@ -1017,7 +1017,7 @@
                       "showLess": false
                     },
                     "placeholder": null,
-                    "mandatory": false,
+                    "mandatory": true,
                     "immutable": true,
                     "display": {
                       "placement": null,
