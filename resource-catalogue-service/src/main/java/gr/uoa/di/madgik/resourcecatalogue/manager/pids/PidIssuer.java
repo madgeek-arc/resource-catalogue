@@ -337,7 +337,6 @@ public class PidIssuer {
             values.put(buildEntry(index++, "alternativePIDs", new JSONObject(alternativePid).toString()));
         }
 
-        //TODO: what to do with resolve endpoints
         if (resolveEndpoints != null) {
             for (String endpoint : resolveEndpoints) {
                 values.put(buildEntry(index++, "URL", resolveUrl(endpoint, pid)));
