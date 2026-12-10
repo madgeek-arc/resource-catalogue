@@ -91,10 +91,6 @@ public class ServiceManager extends ResourceCatalogueGenericManager<ServiceBundl
         relationshipValidator.checkRelatedResourceIDsConsistency(service, existing);
         templateHandler.resetRejectedOnboarding(getResourceTypeName(), service, auth);
 
-        //TODO: ModelResponseValidator to validate Vocabulary parent-child relationships
-//        VocabularyValidationUtils.validateCategories();
-//        VocabularyValidationUtils.validateScientificDomains();
-
         return genericResourceService.update(getResourceTypeName(), service);
     }
 

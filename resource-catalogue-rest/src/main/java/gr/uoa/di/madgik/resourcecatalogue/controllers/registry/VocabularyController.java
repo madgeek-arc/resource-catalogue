@@ -17,8 +17,8 @@
 package gr.uoa.di.madgik.resourcecatalogue.controllers.registry;
 
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
+import gr.uoa.di.madgik.registry.exception.ResourceNotFoundException;
 import gr.uoa.di.madgik.resourcecatalogue.domain.Vocabulary;
-import gr.uoa.di.madgik.resourcecatalogue.dto.VocabularyTree;
 import gr.uoa.di.madgik.resourcecatalogue.service.VocabularyService;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
@@ -102,15 +102,22 @@ public class VocabularyController extends ResourceController<Vocabulary> {
     @Operation(summary = "Get vocabularies by id")
     @GetMapping(path = "types/{type}/{id}", produces = {MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<Vocabulary> getByTypeAndId(@PathVariable(value = "type") String type,
-                                                     @PathVariable(value = "id") String id) {
-        return new ResponseEntity<>(vocabularyService.get(id), HttpStatus.OK);
+                                                     @PathVariable(value = "id") String id,
+                                                     @RequestParam(required = false) String parent_id) {
+        Vocabulary vocabulary = vocabularyService.get(id);
+        // used by the model validation to check that a child (e.g. a subdomain) belongs to the given parent
+        if (parent_id != null && !parent_id.equals(vocabulary.getParentId())) {
+            throw new ResourceNotFoundException(
+                    String.format("Vocabulary '%s' is not a child of '%s'", id, parent_id));
+        }
+        return new ResponseEntity<>(vocabulary, HttpStatus.OK);
     }
 
     @Operation(summary = "Get vocabularies by id (for IDs containing a '/', e.g. Hosting Legal Entity PIDs)")
     @GetMapping(path = "types/{type}/{prefix}/{suffix}", produces = {MediaType.APPLICATION_JSON_VALUE})
-    public ResponseEntity<Vocabulary> getByTypeAndId(@PathVariable(value = "type") String type,
-                                                     @PathVariable(value = "prefix") String prefix,
-                                                     @PathVariable(value = "suffix") String suffix) {
+    public ResponseEntity<Vocabulary> getByTypeAndPrefixedId(@PathVariable(value = "type") String type,
+                                                             @PathVariable(value = "prefix") String prefix,
+                                                             @PathVariable(value = "suffix") String suffix) {
         return new ResponseEntity<>(vocabularyService.get(prefix + "/" + suffix), HttpStatus.OK);
     }
 

@@ -100,9 +100,6 @@ public class OrganisationManager extends ResourceCatalogueGenericManager<Organis
         }
         bundle.markUpdate(UserInfo.of(auth), comment);
 
-        //TODO: ModelResponseValidator to validate Vocabulary parent-child relationships
-//        VocabularyValidationUtils.validateScientificDomains();
-
         return genericResourceService.update(getResourceTypeName(), bundle);
     }
 

@@ -89,9 +89,6 @@ public class DeployableApplicationManager extends ResourceCatalogueGenericManage
         deployableApplication.markUpdate(UserInfo.of(auth), comment);
         templateHandler.resetRejectedOnboarding(getResourceTypeName(), deployableApplication, auth);
 
-        //TODO: ModelResponseValidator to validate Vocabulary parent-child relationships
-//        VocabularyValidationUtils.validateScientificDomains();
-
         return genericResourceService.update(getResourceTypeName(), deployableApplication);
     }
 
