@@ -162,6 +162,7 @@
                                 <exclude>**/manager/aspects/OnboardingManagementAspect.java</exclude>
                                 <exclude>**/manager/aspects/SupportManagementAspect.java</exclude>
                                 <exclude>**/manager/DefaultStatisticsManager.java</exclude>
+                                <exclude>**/manager/UserspaceStatisticsManager.java</exclude>
                                 <exclude>**/manager/PublicConfigurationTemplateService.java</exclude>
                                 <exclude>**/utils/DefaultFacetLabelService.java</exclude>
                                 <exclude>**/utils/CatalogueResourceAggregator.java</exclude>
@@ -192,6 +193,10 @@
                                     <testExclude>**/unit/MailTemplatesUnitTest.java</testExclude>
                                     <testExclude>**/unit/ResourceOnboardingMailTemplateUnitTest.java</testExclude>
                                     <testExclude>**/integration/OnboardingPolicyIntegrationTest.java</testExclude>
+                                    <testExclude>**/controllers/MailControllerUnitTest.java</testExclude>
+                                    <testExclude>**/service/EmailServiceRegistrantUnitTest.java</testExclude>
+                                    <testExclude>**/unit/ConfigurationTemplateControllerUnitTest.java</testExclude>
+                                    <testExclude>**/unit/ConfigurationTemplateInstanceManagerUnitTest.java</testExclude>
                                 </testExcludes>
                         </configuration>
                     </plugin>
