@@ -17,7 +17,9 @@
 package gr.uoa.di.madgik.resourcecatalogue.unit;
 
 import gr.uoa.di.madgik.catalogue.exception.ValidationException;
+import gr.uoa.di.madgik.registry.domain.Paging;
 import gr.uoa.di.madgik.registry.exception.ResourceException;
+import gr.uoa.di.madgik.resourcecatalogue.exceptions.CatalogueResourceNotFoundException;
 import gr.uoa.di.madgik.registry.service.GenericResourceService;
 import gr.uoa.di.madgik.registry.service.SearchService;
 import gr.uoa.di.madgik.resourcecatalogue.domain.InteroperabilityRecordBundle;
@@ -38,6 +40,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.Authentication;
+
+import java.util.List;
 
 import static gr.uoa.di.madgik.resourcecatalogue.utils.TestUtils.createInteroperabilityRecordBundle;
 import static gr.uoa.di.madgik.resourcecatalogue.utils.TestUtils.createJwtAuth;
@@ -228,5 +232,55 @@ class InteroperabilityRecordManagerUnitTest {
         assertThatThrownBy(() -> interoperabilityRecordManager.setActive("test-ir", true, auth))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("not yet approved");
+    }
+
+    // --- EOSC Monitoring guideline ---
+
+    private void stubApprovedVocabulary() {
+        Vocabulary approved = new Vocabulary();
+        approved.setId("approved");
+        when(vocabularyService.get("approved")).thenReturn(approved);
+    }
+
+    private InteroperabilityRecordBundle guidelineWithId(String id) {
+        InteroperabilityRecordBundle bundle = createInteroperabilityRecordBundle();
+        bundle.setId(id);
+        bundle.getInteroperabilityRecord().put("name", RESERVED_NAME);
+        return bundle;
+    }
+
+    @Test
+    void getEOSCMonitoringGuideline_whenDuplicates_picksSmallestIdDeterministically() {
+        stubApprovedVocabulary();
+        Paging<InteroperabilityRecordBundle> paging = new Paging<>();
+        paging.setResults(List.of(guidelineWithId("b-guideline"), guidelineWithId("a-guideline")));
+        when(genericResourceService.getResults(any())).thenReturn((Paging) paging);
+
+        assertThat(interoperabilityRecordManager.getEOSCMonitoringGuideline().getId()).isEqualTo("a-guideline");
+    }
+
+    @Test
+    void getEOSCMonitoringGuideline_whenNoneFound_throws() {
+        stubApprovedVocabulary();
+        Paging<InteroperabilityRecordBundle> paging = new Paging<>();
+        paging.setResults(List.of());
+        when(genericResourceService.getResults(any())).thenReturn((Paging) paging);
+
+        assertThatThrownBy(() -> interoperabilityRecordManager.getEOSCMonitoringGuideline())
+                .isInstanceOf(CatalogueResourceNotFoundException.class);
+    }
+
+    @Test
+    void add_whenReservedNameAlreadyExists_throwsValidationException() {
+        stubApprovedVocabulary();
+        Paging<InteroperabilityRecordBundle> paging = new Paging<>();
+        paging.setResults(List.of(guidelineWithId("existing-guideline")));
+        when(genericResourceService.getResults(any())).thenReturn((Paging) paging);
+
+        InteroperabilityRecordBundle duplicate = guidelineWithId("new-guideline");
+
+        assertThatThrownBy(() -> interoperabilityRecordManager.add(duplicate, auth))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("already exists");
     }
 }

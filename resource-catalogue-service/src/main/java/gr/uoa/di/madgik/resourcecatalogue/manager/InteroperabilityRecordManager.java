@@ -40,6 +40,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -75,6 +76,17 @@ public class InteroperabilityRecordManager extends ResourceCatalogueGenericManag
     }
 
     //region generic
+    @Override
+    public InteroperabilityRecordBundle add(InteroperabilityRecordBundle bundle, Authentication auth) {
+        if (RESERVED_NAME.equals(bundle.getInteroperabilityRecord().get("name"))
+                && !findEOSCMonitoringGuidelines().isEmpty()) {
+            throw new ValidationException(
+                    String.format("Name '%s' is committed for the EOSC Monitoring Guideline, which already exists",
+                            RESERVED_NAME));
+        }
+        return super.add(bundle, auth);
+    }
+
     @Override
     public InteroperabilityRecordBundle update(InteroperabilityRecordBundle guideline, String comment, Authentication auth) {
         InteroperabilityRecordBundle existing = get(guideline.getId(), guideline.getCatalogueId());
@@ -180,17 +192,34 @@ public class InteroperabilityRecordManager extends ResourceCatalogueGenericManag
         return resources;
     }
 
-    //FIXME: find a better way to get EOSC Monitoring IG - name is not unique
+    @Override
     public InteroperabilityRecordBundle getEOSCMonitoringGuideline() {
+        List<InteroperabilityRecordBundle> igList = findEOSCMonitoringGuidelines();
+        if (igList.isEmpty()) {
+            throw new CatalogueResourceNotFoundException("Could not find EOSC Monitoring Guideline");
+        }
+        if (igList.size() > 1) {
+            logger.warn("Found {} approved Interoperability Records named '{}'; using '{}'",
+                    igList.size(), RESERVED_NAME, igList.getFirst().getId());
+        }
+        return igList.getFirst();
+    }
+
+    /**
+     * Approved, non-draft, non-public records carrying the reserved name, ordered by ID so that the pick is
+     * deterministic even if a duplicate exists.
+     */
+    private List<InteroperabilityRecordBundle> findEOSCMonitoringGuidelines() {
         FacetFilter ff = new FacetFilter();
         ff.setResourceType(getResourceTypeName());
+        ff.setQuantity(Integer.MAX_VALUE);
         ff.addFilter("published", false);
-        ff.addFilter("name", "EOSC Monitoring: Architecture and Interoperability Guidelines");
-        List<InteroperabilityRecordBundle> igList = getAll(ff).getResults();
-        if (!igList.isEmpty()) {
-            return igList.getFirst();
-        }
-        throw new CatalogueResourceNotFoundException("Could not find EOSC Monitoring Guideline");
+        ff.addFilter("draft", false);
+        ff.addFilter("status", vocabularyService.get("approved").getId());
+        ff.addFilter("name", RESERVED_NAME);
+        return getAll(ff).getResults().stream()
+                .sorted(Comparator.comparing(InteroperabilityRecordBundle::getId))
+                .toList();
     }
 
     private void blockNamingAsEOSCMonitoringGuideline(String name, String existingName) {

@@ -112,7 +112,7 @@ public class SupportManagementAspect {
             }
 
             rir.getResourceInteroperabilityRecord().put("interoperabilityRecordIds", Collections.singletonList(guideline.getId()));
-            rirService.add(rir, "service", securityService.getAdminAccess());
+            rirService.add(rir, "datasource", securityService.getAdminAccess());
         }
     }
     //endregion
