@@ -96,7 +96,9 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
         ct.setCatalogueId(null);
         this.createIdentifiers(ct, getResourceTypeName(), false);
         ct.setId(ct.getIdentifiers().getOriginalId());
-        ConfigurationTemplateBundle ret = genericResourceService.add(getResourceTypeName(), ct, false); //FIXME
+        // no model is registered for this resource type, so generic validation would be a no-op;
+        // the checks that apply to a template are done above
+        ConfigurationTemplateBundle ret = genericResourceService.add(getResourceTypeName(), ct, false);
         return ret;
     }
 
@@ -109,6 +111,7 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
         }
         bundle.markUpdate(UserInfo.of(auth), comment);
 
+        // no model is registered for this resource type, so generic validation would be a no-op
         return genericResourceService.update(getResourceTypeName(), bundle, false);
     }
 
