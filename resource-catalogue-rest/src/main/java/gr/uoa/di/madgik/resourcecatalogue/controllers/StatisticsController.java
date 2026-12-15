@@ -21,14 +21,18 @@ import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
 import gr.uoa.di.madgik.resourcecatalogue.service.StatisticsService;
 import gr.uoa.di.madgik.resourcecatalogue.service.UserspaceStatisticsService;
 import io.swagger.v3.oas.annotations.Hidden;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.context.annotation.Profile;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -48,16 +52,45 @@ public class StatisticsController {
         this.userspaceStatisticsService = userspaceStatisticsService;
     }
 
+    @Operation(summary = "Usage statistics (views and visits) of all the services and datasources of a provider, all-time or for a range, optionally as a series.")
     @GetMapping(path = "provider/usage/{prefix}/{suffix}")
     public ResponseEntity<Map<String, Object>> providerUsage(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                             @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix) {
-        return new ResponseEntity<>(userspaceStatisticsService.getProviderStatistics(prefix + "/" + suffix), HttpStatus.OK);
+                                                             @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
+                                                             @Parameter(description = "First day to count (UTC, YYYY-MM-DD)") @RequestParam(name = "start_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                                             @Parameter(description = "Last day to count (UTC, YYYY-MM-DD); today when absent") @RequestParam(name = "end_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                                                             @Parameter(description = "Also return a series per day, week, month or year; needs start_date") @RequestParam(required = false) String interval) {
+        UserspaceStatisticsService.Query query = usageQuery(startDate, endDate, interval);
+        return new ResponseEntity<>(userspaceStatisticsService.getProviderStatistics(prefix + "/" + suffix, query), HttpStatus.OK);
     }
 
+    @Operation(summary = "Usage statistics (views and visits) of a service, all-time or for a range, optionally as a series.")
     @GetMapping(path = "service/usage/{prefix}/{suffix}")
     public ResponseEntity<Map<String, Object>> serviceUsage(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                            @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix) {
-        return new ResponseEntity<>(userspaceStatisticsService.getServiceStatistics(prefix + "/" + suffix), HttpStatus.OK);
+                                                            @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
+                                                            @Parameter(description = "First day to count (UTC, YYYY-MM-DD)") @RequestParam(name = "start_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                                            @Parameter(description = "Last day to count (UTC, YYYY-MM-DD); today when absent") @RequestParam(name = "end_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                                                            @Parameter(description = "Also return a series per day, week, month or year; needs start_date") @RequestParam(required = false) String interval) {
+        UserspaceStatisticsService.Query query = usageQuery(startDate, endDate, interval);
+        return new ResponseEntity<>(userspaceStatisticsService.getServiceStatistics(prefix + "/" + suffix, query), HttpStatus.OK);
+    }
+
+    @Operation(summary = "Usage statistics (views and visits) of a datasource, all-time or for a range, optionally as a series.")
+    @GetMapping(path = "datasource/usage/{prefix}/{suffix}")
+    public ResponseEntity<Map<String, Object>> datasourceUsage(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
+                                                            @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
+                                                            @Parameter(description = "First day to count (UTC, YYYY-MM-DD)") @RequestParam(name = "start_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                                            @Parameter(description = "Last day to count (UTC, YYYY-MM-DD); today when absent") @RequestParam(name = "end_date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                                                            @Parameter(description = "Also return a series per day, week, month or year; needs start_date") @RequestParam(required = false) String interval) {
+        UserspaceStatisticsService.Query query = usageQuery(startDate, endDate, interval);
+        return new ResponseEntity<>(userspaceStatisticsService.getDatasourceStatistics(prefix + "/" + suffix, query), HttpStatus.OK);
+    }
+
+    private static UserspaceStatisticsService.Query usageQuery(LocalDate startDate, LocalDate endDate, String interval) {
+        try {
+            return new UserspaceStatisticsService.Query(startDate, endDate, UserspaceStatisticsService.Query.parseInterval(interval));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     @Deprecated(forRemoval = true)
