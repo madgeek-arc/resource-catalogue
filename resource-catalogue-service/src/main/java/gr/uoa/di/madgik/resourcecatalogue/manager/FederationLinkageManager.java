@@ -71,7 +71,7 @@ public class FederationLinkageManager implements FederationLinkageService {
         if (!federation || !federationResourceClient.isEnabled()) {
             return localResources;
         }
-        String federationPath = federationPathFor(resourceTypeName);
+        String federationPath = catalogueProperties.getFederationPath(resourceTypeName);
         if (federationPath == null || federationPath.isBlank()) {
             return localResources;
         }
@@ -101,7 +101,7 @@ public class FederationLinkageManager implements FederationLinkageService {
 
     @Override
     public Optional<Map<String, Object>> getFederatedResource(String resourceTypeName, String id) {
-        String federationPath = federationPathFor(resourceTypeName);
+        String federationPath = catalogueProperties.getFederationPath(resourceTypeName);
         String[] ps = splitPid(id);
         if (federationPath == null || federationPath.isBlank() || ps == null) {
             return Optional.empty();
@@ -115,7 +115,7 @@ public class FederationLinkageManager implements FederationLinkageService {
         if (ps == null) {
             return Boolean.FALSE;
         }
-        String federationPath = federationPathFor(resourceTypeName);
+        String federationPath = catalogueProperties.getFederationPath(resourceTypeName);
         if (federationPath == null || federationPath.isBlank()) {
             return null;
         }
@@ -166,16 +166,6 @@ public class FederationLinkageManager implements FederationLinkageService {
             }
         }
         return keys;
-    }
-
-    // TODO: review
-    private String federationPathFor(String resourceTypeName) {
-        try {
-            ResourceProperties rp = catalogueProperties.getResourcePropertiesForResourceType(resourceTypeName);
-            return rp != null ? rp.getFederationPath() : null;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     /**

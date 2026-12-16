@@ -17,24 +17,26 @@
 package gr.uoa.di.madgik.resourcecatalogue.integration;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Duration;
 
-@Testcontainers
-public class IntegrationTestConfig {
+/**
+ * Shared, JVM-wide containers for the integration tests.
+ *
+ * <p>They are deliberately <b>not</b> Spring beans ({@code @ImportTestcontainers}) nor JUnit-managed
+ * ({@code @Container}): either would stop them when the cached application context closes, and that happens in
+ * the JVM shutdown hook while Flowable/Hikari are still shutting down, leaving them with dead connections and
+ * stalling the forked JVM exit. Started once here, they are reaped by Testcontainers' Ryuk after the JVM exits.
+ */
+public final class IntegrationTestConfig {
 
-    @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("pgvector/pgvector:pg16")
             .withDatabaseName("registry")
             .withUsername("test")
             .withPassword("test");
 
-    @Container
     static final ElasticsearchContainer elastic =
             new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.7")
                     .withPassword("password")
@@ -52,7 +54,9 @@ public class IntegrationTestConfig {
         elastic.start();
     }
 
-    @DynamicPropertySource
+    private IntegrationTestConfig() {
+    }
+
     static void configure(DynamicPropertyRegistry registry) {
         // Registry datasource
         registry.add("registry.datasource.url", postgres::getJdbcUrl);

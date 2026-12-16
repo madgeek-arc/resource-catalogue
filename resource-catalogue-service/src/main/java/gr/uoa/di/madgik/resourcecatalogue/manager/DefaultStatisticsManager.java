@@ -16,24 +16,9 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.manager;
 
-import gr.uoa.di.madgik.registry.domain.FacetFilter;
-import gr.uoa.di.madgik.registry.domain.Paging;
-import gr.uoa.di.madgik.registry.domain.Resource;
-import gr.uoa.di.madgik.registry.service.ParserService;
-import gr.uoa.di.madgik.registry.service.SearchService;
-import gr.uoa.di.madgik.resourcecatalogue.domain.Event;
-import gr.uoa.di.madgik.resourcecatalogue.domain.OrganisationBundle;
-import gr.uoa.di.madgik.resourcecatalogue.domain.ServiceBundle;
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
-import gr.uoa.di.madgik.resourcecatalogue.dto.PlaceCount;
 import gr.uoa.di.madgik.resourcecatalogue.dto.Value;
-import gr.uoa.di.madgik.resourcecatalogue.service.Analytics;
-import gr.uoa.di.madgik.resourcecatalogue.service.OrganisationService;
 import gr.uoa.di.madgik.resourcecatalogue.service.StatisticsService;
-import gr.uoa.di.madgik.resourcecatalogue.service.VocabularyService;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import org.postgresql.jdbc.PgArray;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,329 +26,43 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
-@EnableScheduling
 public class DefaultStatisticsManager implements StatisticsService {
 
     private static final Logger logger = LoggerFactory.getLogger(DefaultStatisticsManager.class);
-    private final Analytics analyticsService;
-    private final OrganisationService organisationService;
-    private final SearchService searchService;
-    private final ParserService parserService;
-    private final ServiceManager serviceBundleManager;
-    private final VocabularyService vocabularyService;
     private final DataSource dataSource;
 
-    @org.springframework.beans.factory.annotation.Value("${elastic.index.max_result_window:10000}")
-    private int maxQuantity;
-
-    DefaultStatisticsManager(Analytics analyticsService,
-                             OrganisationService organisationService,
-                             SearchService searchService, ParserService parserService,
-                             DataSource dataSource,
-                             ServiceManager serviceBundleManager, VocabularyService vocabularyService) {
-        this.analyticsService = analyticsService;
-        this.organisationService = organisationService;
-        this.searchService = searchService;
-        this.parserService = parserService;
-        this.serviceBundleManager = serviceBundleManager;
-        this.vocabularyService = vocabularyService;
+    DefaultStatisticsManager(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
-    @Override
-    public Map<String, Integer> addToProject(String id, Interval by) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public Map<String, Integer> providerAddToProject(String id, Interval by) {
-        FacetFilter filter = new FacetFilter();
-        filter.addFilter("resource_owner", id);
-        Map<String, Integer> providerAddToProject = serviceBundleManager.getAll(filter).getResults()
-                .stream()
-                .flatMap(s -> addToProject(s.getId(), by).entrySet().stream())
-                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.summingInt(Map.Entry::getValue)));
-
-        return new TreeMap<>(providerAddToProject);
-    }
-
-    @Override
-    public Map<String, Integer> visits(String id, Interval by) {
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    @Override
-    public Map<String, Integer> providerVisits(String id, Interval by) {
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    @Override
-    public Map<String, Float> providerVisitation(String id, Interval by) {
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    public Map<ZonedDateTime, Map<String, Long>> events(Event.UserActionType type, Instant from, Instant to, Interval by) {
-        Map<ZonedDateTime, Map<String, Long>> results = new LinkedHashMap<>();
-        Paging<Resource> resources = searchService.cqlQuery(
-                String.format("type=\"%s\" AND creation_date > %s AND creation_date < %s",
-                        type, from.toEpochMilli(), to.toEpochMilli()), "event",
-                maxQuantity, 0, "creation_date", "ASC");
-        List<Event> events = resources
-                .getResults()
-                .stream()
-                .map(resource -> parserService.deserialize(resource, Event.class))
-                .collect(Collectors.toList());
-
-
-        ZonedDateTime start = from.atZone(ZoneId.systemDefault());
-        ZonedDateTime stop = to.atZone(ZoneId.systemDefault());
-
-        Map<ZonedDateTime, List<Event>> eventsByDate = new LinkedHashMap<>();
-
-        while (!start.isAfter(stop)) {
-            ZonedDateTime endDate = addInterval(start, by);
-            List<Event> weekEvents = new LinkedList<>();
-
-            events = events
-                    .stream()
-                    .map(event -> {
-                        if (endDate.toInstant().toEpochMilli() > event.getInstant()) {
-                            weekEvents.add(event);
-                            return null;
-                        } else
-                            return event;
-                    })
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
-//            weekEvents.sort(Comparator.comparing(Event::getService));
-            eventsByDate.put(start, weekEvents);
-            start = endDate;
-        }
-
-        for (Map.Entry<ZonedDateTime, List<Event>> weekEntry : eventsByDate.entrySet()) {
-            Map<String, Long> weekResults = weekEntry.getValue()
-                    .stream()
-                    .collect(Collectors.groupingBy(Event::getService, Collectors.counting()));
-
-            weekResults = weekResults.entrySet().stream()
-                    .sorted(Map.Entry.comparingByKey())
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
-                            (oldValue, newValue) -> oldValue, LinkedHashMap::new));
-
-            results.put(weekEntry.getKey(), weekResults);
-        }
-
-
-        return results;
-
-    }
-
-    private ZonedDateTime addInterval(ZonedDateTime date, Interval by) {
-        return switch (by) {
-            case DAY -> date.plusDays(1);
-            case WEEK -> date.plusWeeks(1);
-            case MONTH -> date.plusMonths(1);
-            case YEAR -> date.plusYears(1);
-        };
-    }
-
-    @Override
-    public List<PlaceCount> servicesPerPlace(String providerId) {
-//        NamedParameterJdbcTemplate namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
-//        MapSqlParameterSource in = new MapSqlParameterSource();
-//
-//        in.addValue("resource_organisation", providerId);
-//        String query = "SELECT unnest(geographical_availabilities) AS geographical_availability, count(unnest(geographical_availabilities)) AS count FROM service_view WHERE active = true ";
-//
-//        if (providerId != null) {
-//            query += " AND :resource_organisation=resource_organisation";
-//        }
-//        query += " GROUP BY unnest(geographical_availabilities);";
-//
-//        List<Map<String, Object>> records = namedParameterJdbcTemplate.queryForList(query, in);
-//        Map<String, Integer> mapCounts = new HashMap<>();
-//        List<PlaceCount> placeCounts = new ArrayList<>();
-//
-//        for (Map<String, Object> record : records) {
-//            if (record.get("geographical_availability").toString().equalsIgnoreCase("EU")) {
-//                for (String geographical_availability : vocabularyService.getRegion("EU")) {
-//                    int count = Integer.parseInt(record.get("count").toString());
-//                    if (mapCounts.containsKey(geographical_availability)) {
-//                        count += mapCounts.get(geographical_availability);
-//                    }
-//                    mapCounts.put(geographical_availability, count);
-//                }
-//            } else if (record.get("geographical_availability").toString().equalsIgnoreCase("WW")) {
-//                for (String geographical_availability : vocabularyService.getRegion("WW")) {
-//                    int count = Integer.parseInt(record.get("count").toString());
-//                    if (mapCounts.containsKey(geographical_availability)) {
-//                        count += mapCounts.get(geographical_availability);
-//                    }
-//                    mapCounts.put(geographical_availability, count);
-//                }
-//            } else {
-//                mapCounts.put(record.get("geographical_availability").toString(), Integer.parseInt(record.get("count").toString()));
-//            }
-//        }
-//
-//        for (Map.Entry<String, Integer> entry : mapCounts.entrySet()) {
-//            placeCounts.add(new PlaceCount(entry.getKey(), entry.getValue()));
-//        }
-//
-//        return placeCounts;
-        throw new UnsupportedOperationException("Not Implemented");
-    }
-
-    @Override
-    public List<Value> servicesByPlace(String providerId, String place) {
-//        NamedParameterJdbcTemplate namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
-//        MapSqlParameterSource in = new MapSqlParameterSource();
-//
-//        in.addValue("resource_organisation", providerId);
-//        in.addValue("geographical_availabilities", place);
-//        String query = "SELECT resource_internal_id, name FROM service_view WHERE active=true ";
-//
-//        if (providerId != null) {
-//            query += " AND :resource_organisation=resource_organisation";
-//        }
-//
-//        if (place != null) {
-//            Set<String> geographical_availabilities = new HashSet<>(Arrays.asList(vocabularyService.getRegion("EU")));
-//
-//            if (!place.equalsIgnoreCase("WW")) {
-//                query += " AND ( :geographical_availabilities=ANY(geographical_availabilities) ";
-//
-//                // if Place belongs to EU then search for EU as well
-//                if (geographical_availabilities.contains(place) || place.equalsIgnoreCase("EU")) {
-//                    query += " OR 'EU'=ANY(geographical_availabilities) ";
-//                }
-//                // always search for WW (because every Place belongs to WW)
-//                query += " OR 'WW'=ANY(geographical_availabilities) )";
-//            }
-//        }
-//
-//        List<Map<String, Object>> records = namedParameterJdbcTemplate.queryForList(query, in);
-//        List<Value> placeServices;
-//
-//        placeServices = records
-//                .stream()
-//                .map(record -> new Value(record.get("resource_internal_id").toString(), record.get("name").toString()))
-//                .collect(Collectors.toList());
-//        return placeServices;
-        throw new UnsupportedOperationException("Not Implemented");
-    }
-
-    @Override
-    public List<MapValues> mapServicesToGeographicalAvailability(String providerId) {
-//        Map<String, Set<Value>> placeServices = new HashMap<>();
-//        String[] world = vocabularyService.getRegion("WW");
-//        String[] eu = vocabularyService.getRegion("EU");
-//        for (String place : world) {
-//            placeServices.put(place, new HashSet<>());
-//        }
-//        placeServices.put("OT", new HashSet<>());
-//        placeServices.put("EL", new HashSet<>());
-//        placeServices.put("UK", new HashSet<>());
-//
-//        NamedParameterJdbcTemplate namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
-//        MapSqlParameterSource in = new MapSqlParameterSource();
-//        in.addValue("resource_organisation", providerId);
-//
-//        String query = "SELECT resource_internal_id, name, geographical_availabilities FROM service_view WHERE active=true ";
-//        if (providerId != null) {
-//            query += " AND :resource_organisation=resource_organisation";
-//        }
-//
-//        List<Map<String, Object>> records = namedParameterJdbcTemplate.queryForList(query, in);
-//
-//        try {
-//            for (Map<String, Object> entry : records) {
-//                Value value = new Value();
-//                value.setId(entry.get("resource_internal_id").toString());
-//                value.setName(entry.get("name").toString());
-//                PgArray pgArray = ((PgArray) entry.get("geographical_availabilities"));
-//
-//                for (String place : ((String[]) pgArray.getArray())) {
-//                    String[] expandedPlaces;
-//                    if (place.equalsIgnoreCase("WW")) {
-//                        expandedPlaces = world;
-//                    } else if (place.equalsIgnoreCase("EU")) {
-//                        expandedPlaces = eu;
-//                    } else {
-//                        expandedPlaces = new String[]{place};
-//                    }
-//                    for (String p : expandedPlaces) {
-//                        if (placeServices.get(p) == null) {
-//                            continue;
-//                        }
-//                        Set<Value> values = placeServices.get(p);
-//                        values.add(value);
-//                        placeServices.put(p, values);
-//                    }
-//                }
-//            }
-//        } catch (SQLException throwables) {
-//            logger.error(throwables.getMessage(), throwables);
-//        }
-//
-//        return toListMapValues(placeServices);
-        throw new UnsupportedOperationException("Not Implemented");
-    }
-
-    @Override
-    public List<MapValues> mapServicesToProviderCountry() {
-        Map<String, Set<Value>> mapValues = new HashMap<>();
-        for (String place : vocabularyService.getRegion("WW")) {
-            mapValues.put(place, new HashSet<>());
-        }
-        mapValues.put("OT", new HashSet<>());
-        mapValues.put("EL", new HashSet<>());
-        mapValues.put("UK", new HashSet<>());
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(maxQuantity);
-
-        Map<String, Set<String>> providerCountries = providerCountriesMap();
-
-        List<ServiceBundle> allServices = serviceBundleManager.getAll(ff, null).getResults();
-        for (ServiceBundle serviceBundle : allServices) {
-            Value value = new Value(serviceBundle.getId(), (String) serviceBundle.getService().get("name"));
-
-            Set<String> countries = new HashSet<>(providerCountries.get(serviceBundle.getService().get("resourceOwner")));
-            for (String country : countries) {
-                if (mapValues.get(country) == null) {
-                    continue;
-                }
-                Set<Value> values = mapValues.get(country);
-                values.add(value);
-                mapValues.put(country, values);
-            }
-        }
-
-        return toListMapValues(mapValues);
-    }
+    private static final Set<String> VOCABULARY_COLUMNS =
+            Set.of("subcategories", "scientific_subdomains", "order_type");
 
     @Override
     public List<MapValues> mapServicesToVocabulary(String providerId, String vocType) {
+        // vocType is used as a column name, which cannot be bound as a parameter: accept known columns only
+        if (!VOCABULARY_COLUMNS.contains(vocType)) {
+            throw new IllegalArgumentException("Unknown vocabulary: " + vocType + " ; Valid options: "
+                    + String.join(", ", VOCABULARY_COLUMNS));
+        }
         Map<String, Set<Value>> vocabularyServices = new HashMap<>();
 
         NamedParameterJdbcTemplate namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
         MapSqlParameterSource in = new MapSqlParameterSource();
-        in.addValue("resourceOwner", providerId);
 
         String query = "select resource_internal_id,name," + vocType +
                 " from service_view where active=true and published=false";
         if (providerId != null) {
-            query += " and resource_owner='" + providerId + "'";
+            query += " and resource_owner=:resourceOwner";
+            in.addValue("resourceOwner", providerId);
         }
 
         List<Map<String, Object>> records = namedParameterJdbcTemplate.queryForList(query, in);
@@ -399,29 +98,6 @@ public class DefaultStatisticsManager implements StatisticsService {
         }
 
         return toListMapValues(vocabularyServices);
-    }
-
-    private Map<String, Set<String>> providerCountriesMap() {
-        Map<String, Set<String>> providerCountries = new HashMap<>();
-        String[] world = vocabularyService.getRegion("WW");
-        String[] eu = vocabularyService.getRegion("EU");
-
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(maxQuantity);
-
-        for (OrganisationBundle organisationBundle : organisationService.getAll(ff, null).getResults()) {
-            Set<String> countries = new HashSet<>();
-            String country = (String) organisationBundle.getOrganisation().get("country");
-            if (country.equalsIgnoreCase("WW")) {
-                countries.addAll(Arrays.asList(world));
-            } else if (country.equalsIgnoreCase("EU")) {
-                countries.addAll(Arrays.asList(eu));
-            } else {
-                countries.add(country);
-            }
-            providerCountries.put(organisationBundle.getId(), countries);
-        }
-        return providerCountries;
     }
 
     private List<MapValues> toListMapValues(Map<String, Set<Value>> mapSetValues) {

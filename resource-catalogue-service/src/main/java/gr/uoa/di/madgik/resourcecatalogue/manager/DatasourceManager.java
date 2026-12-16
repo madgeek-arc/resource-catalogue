@@ -101,10 +101,6 @@ public class DatasourceManager extends ResourceCatalogueGenericManager<Datasourc
         relationshipValidator.checkRelatedResourceIDsConsistency(datasource, existing);
         templateHandler.resetRejectedOnboarding(getResourceTypeName(), datasource, auth);
 
-        //TODO: ModelResponseValidator to validate Vocabulary parent-child relationships
-//        VocabularyValidationUtils.validateCategories();
-//        VocabularyValidationUtils.validateScientificDomains();
-
         return genericResourceService.update(getResourceTypeName(), datasource);
     }
 

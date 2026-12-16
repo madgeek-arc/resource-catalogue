@@ -77,6 +77,12 @@ public abstract class AbstractPublicResourceManager<T extends Bundle>
     }
 
     @Override
+    public Paging<T> getAllResourcesOfAnOrganisation(String organisationId, FacetFilter ff) {
+        ff.addFilter("resource_owner", organisationId);
+        return getAll(ff);
+    }
+
+    @Override
     public Paging<HighlightedResult<T>> searchResources(FacetFilter ff) {
         ff.setResourceType(getResourceTypeName());
         ff.addFilter("published", true);

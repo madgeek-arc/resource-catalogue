@@ -31,6 +31,7 @@ import gr.uoa.di.madgik.resourcecatalogue.service.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -95,7 +96,9 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
         ct.setCatalogueId(null);
         this.createIdentifiers(ct, getResourceTypeName(), false);
         ct.setId(ct.getIdentifiers().getOriginalId());
-        ConfigurationTemplateBundle ret = genericResourceService.add(getResourceTypeName(), ct, false); //FIXME
+        // no model is registered for this resource type, so generic validation would be a no-op;
+        // the checks that apply to a template are done above
+        ConfigurationTemplateBundle ret = genericResourceService.add(getResourceTypeName(), ct, false);
         return ret;
     }
 
@@ -108,6 +111,7 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
         }
         bundle.markUpdate(UserInfo.of(auth), comment);
 
+        // no model is registered for this resource type, so generic validation would be a no-op
         return genericResourceService.update(getResourceTypeName(), bundle, false);
     }
 
@@ -151,8 +155,19 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
         String response = callMonitoringApi(monitoringServiceTypes, monitoringToken);
         if (response == null || response.isEmpty()) return Collections.emptyList();
 
-        JSONObject obj = new JSONObject(response);
-        JSONArray array = obj.getJSONArray("data");
+        JSONObject obj;
+        try {
+            obj = new JSONObject(response);
+        } catch (JSONException e) {
+            logger.warn("Monitoring service types response is not valid JSON: {}", response);
+            return Collections.emptyList();
+        }
+        JSONArray array = obj.optJSONArray("data");
+        if (array == null) {
+            logger.warn("Monitoring service types response has no 'data' array (check monitoring URL/token): {}",
+                    response);
+            return Collections.emptyList();
+        }
         return createServiceTypeVocabularyList(array);
     }
 
@@ -163,9 +178,16 @@ public class ConfigurationTemplateManager extends ResourceCatalogueGenericManage
                 .header("Content-Type", "application/json")
                 .header("x-api-key", token)
                 .retrieve()
-                .onStatus(status -> !status.is2xxSuccessful(), clientResponse -> Mono.empty())
+                .onStatus(status -> !status.is2xxSuccessful(), clientResponse -> {
+                    logger.warn("Monitoring API call to {} returned HTTP status {}", url,
+                            clientResponse.statusCode());
+                    return Mono.empty();
+                })
                 .bodyToMono(String.class)
-                .onErrorResume(e -> Mono.empty())
+                .onErrorResume(e -> {
+                    logger.warn("Monitoring API call to {} failed: {}", url, e.toString());
+                    return Mono.empty();
+                })
                 .block();
     }
 

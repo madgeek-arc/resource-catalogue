@@ -30,7 +30,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.web.WebAppConfiguration;
 
@@ -47,7 +46,6 @@ import java.util.List;
 @Disabled("Needs rewrite to match current model — see ProviderIntegrationTest for equivalent coverage")
 @SpringBootTest(classes = ResourceCatalogueApplication.class, properties = {"spring.profiles.active=test,no-auth"})
 @ActiveProfiles("test")
-@ImportTestcontainers(IntegrationTestConfig.class)
 @WebAppConfiguration
 public class ServiceProviderRegistrationIntegrationTest {
 

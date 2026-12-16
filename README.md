@@ -298,6 +298,9 @@ argo.grnet.monitoring.token=
 ## Helpdesk ##
 helpdesk.enabled=false
 helpdesk.endpoint=
+## Userspace Statistics ##
+userspace-statistics.url=
+userspace-statistics.token=
 ## Accounting ##
 accounting.enabled=false
 accounting.project-id=

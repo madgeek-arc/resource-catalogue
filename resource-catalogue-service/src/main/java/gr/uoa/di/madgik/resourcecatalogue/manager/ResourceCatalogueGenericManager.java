@@ -36,10 +36,6 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.stream.Stream;
 
-//TODO: resource-specific method -> inside corresponding manager/service
-//TODO: true universal method (all resources will use it) -> inside here (generic)
-//TODO: some but not all resources need a method -> create a new interface with default implementation
-
 @org.springframework.stereotype.Service("resourceCatalogueGenericManager")
 public abstract class ResourceCatalogueGenericManager<T extends Bundle> implements ResourceCatalogueGenericService<T> {
 

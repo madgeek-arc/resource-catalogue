@@ -24,7 +24,6 @@
         <module>resource-catalogue-api</module>
         <module>resource-catalogue-rest</module>
         <module>resource-catalogue-service</module>
-        <module>matomo</module>
         <module>resource-catalogue-elastic</module>
         <module>resource-catalogue-jms</module>
     </modules>
@@ -103,11 +102,6 @@
             <dependency>
                 <groupId>gr.uoa.di.madgik</groupId>
                 <artifactId>resource-catalogue-jms</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>gr.uoa.di.madgik</groupId>
-                <artifactId>resource-catalogue-matomo</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
