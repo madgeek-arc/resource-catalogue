@@ -93,88 +93,15 @@ public class StatisticsController {
         }
     }
 
-    @Deprecated(forRemoval = true)
-    //    @Operation(summary = "Get visits per interval for a service.")
-    @GetMapping(path = "service/visits/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> visits(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                       @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                       @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-//        return new ResponseEntity<>(statisticsService.visits(id, by), HttpStatus.OK);
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    //    @Operation(summary = "Get addToProject per interval for a service.")
-    @GetMapping(path = "service/addToProject/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> addToProject(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                             @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                             @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.addToProject(id, by), HttpStatus.OK);
-    }
-
-    @Deprecated(forRemoval = true)
-    //    @Operation(summary = "Get aggregate visits per interval for all services offered by a provider.")
-    @GetMapping(path = "provider/visits/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> pVisits(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                        @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                        @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.providerVisits(id, by), HttpStatus.OK);
-//        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    //    @Operation(summary = "Get aggregate 'addToProject per interval for all services offered by a provider.")
-    @GetMapping(path = "provider/addToProject/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> pAddToProject(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                              @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                              @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.providerAddToProject(id, by), HttpStatus.OK);
-    }
-
-    @Deprecated(forRemoval = true)
-    //    @Operation(summary = "Get percentage of visits for all services offered by a provider.")
-    @GetMapping(path = "provider/visitation/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Float>> pVisitation(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                          @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                          @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.providerVisitation(id, by), HttpStatus.OK);
-//        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    //    @Operation(summary = "Get a relation between all Services and their Coordinating Country")
-    @GetMapping(path = "provider/mapServicesToProviderCountry")
-    public ResponseEntity<List<MapValues>> mapServicesToProviderCountry() {
-        return new ResponseEntity<>(statisticsService.mapServicesToProviderCountry(), HttpStatus.OK);
-    }
-
     //    @Operation(summary = "Providing the Provider's id, get the relation between all his services and a specific Vocabulary")
     @GetMapping(path = "provider/mapServicesToVocabulary")
     public ResponseEntity<List<MapValues>> mapServicesToVocabulary(@RequestParam(required = false) String providerId,
                                                                    @RequestParam String vocabulary) {
-        return new ResponseEntity<>(statisticsService.mapServicesToVocabulary(providerId, vocabulary), HttpStatus.OK);
-    }
-
-    @Deprecated(forRemoval = true)
-    //    @Operation(summary = "Get visits per interval for a datasource.")
-    @GetMapping(path = "datasource/visits/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> datasourceVisits(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                                 @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                                 @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-//        return new ResponseEntity<>(statisticsService.visits(id, by), HttpStatus.OK);
-        throw new UnsupportedOperationException("Method has been removed");
-    }
-
-    //    @Operation(summary = "Get addToProject per interval for a datasource.")
-    @GetMapping(path = "datasource/addToProject/{prefix}/{suffix}")
-    public ResponseEntity<Map<String, Integer>> datasourceAddToProject(@Parameter(description = "The left part of the ID before the '/'") @PathVariable("prefix") String prefix,
-                                                                       @Parameter(description = "The right part of the ID after the '/'") @PathVariable("suffix") String suffix,
-                                                                       @RequestParam(defaultValue = "MONTH") StatisticsService.Interval by) {
-        String id = prefix + "/" + suffix;
-        return new ResponseEntity<>(statisticsService.addToProject(id, by), HttpStatus.OK);
+        try {
+            return new ResponseEntity<>(statisticsService.mapServicesToVocabulary(providerId, vocabulary), HttpStatus.OK);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
 }

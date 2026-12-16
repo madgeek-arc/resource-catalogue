@@ -17,112 +17,11 @@
 package gr.uoa.di.madgik.resourcecatalogue.service;
 
 
-import gr.uoa.di.madgik.resourcecatalogue.domain.Event;
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
 
-import java.util.Arrays;
-import java.time.Instant;
-import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 public interface StatisticsService {
-
-    /**
-     * Get time series of addToProject for a Service.
-     *
-     * @param serviceId Service ID
-     * @param by        interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link String},{@link Integer}&gt;
-     */
-    Map<String, Integer> addToProject(String serviceId, Interval by);
-
-    /**
-     * @param serviceId Service ID
-     * @param by        interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link String},{@link Integer}&gt;
-     * @deprecated Get time series of visits for a Service.
-     */
-    @Deprecated(forRemoval = true)
-    Map<String, Integer> visits(String serviceId, Interval by);
-
-    /**
-     * Get time series of aggregate favourites for all Services offered by a provider.
-     *
-     * @param providerId Provider ID
-     * @param by         interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link String},{@link Integer}&gt;
-     */
-    Map<String, Integer> providerAddToProject(String providerId, Interval by);
-
-    /**
-     * @param providerId Provider ID
-     * @param by         interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link String},{@link Integer}&gt;
-     * @deprecated Get time series of aggregate visits for all Services offered by a Provider.
-     */
-    @Deprecated(forRemoval = true)
-    Map<String, Integer> providerVisits(String providerId, Interval by);
-
-    /**
-     * @param providerId Provider ID
-     * @param by         interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link String},{@link Float}&gt;
-     * @deprecated Get visitation percentages of a Provider's Services for the specified interval.
-     */
-    @Deprecated(forRemoval = true)
-    Map<String, Float> providerVisitation(String providerId, Interval by);
-
-    /**
-     * Get the time series of the specified Event type.
-     *
-     * @param type User actionType
-     * @param from from
-     * @param to   to
-     * @param by   interval (Day, Week, Month, Year)
-     * @return {@link Map}&lt;{@link ZonedDateTime},{@link Map}&lt;{@link String},{@link Long}&gt;&gt;
-     */
-    Map<ZonedDateTime, Map<String, Long>> events(Event.UserActionType type, Instant from, Instant to, Interval by);
-
-    enum Interval {
-        DAY("day"),
-        WEEK("week"),
-        MONTH("month"),
-        YEAR("year");
-
-        private final String interval;
-
-        Interval(final String interval) {
-            this.interval = interval;
-        }
-
-        public String getKey() {
-            return interval;
-        }
-
-        /**
-         * @return the Enum representation for the given string.
-         * @throws IllegalArgumentException if unknown string.
-         */
-        public static Interval fromString(String s) throws IllegalArgumentException {
-            return Arrays.stream(Interval.values())
-                    .filter(v -> v.interval.equals(s))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Unknown value: " + s + " ; Valid options: "
-                            + Arrays.stream(values())
-                            .map(Interval::getKey)
-                            .collect(Collectors.joining(", "))));
-        }
-
-    }
-
-    /**
-     * Get the relation between all the Services and their Coordinating Country.
-     *
-     * @return {@link List}&lt;{@link MapValues}&gt;
-     */
-    List<MapValues> mapServicesToProviderCountry();
 
     /**
      * Providing the Provider's ID, get the relation between all his Services and a specific Vocabulary

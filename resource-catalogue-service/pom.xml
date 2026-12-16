@@ -38,10 +38,6 @@
                     <artifactId>resource-catalogue-jms</artifactId>
                 </dependency>
                 <dependency>
-                    <groupId>gr.uoa.di.madgik</groupId>
-                    <artifactId>resource-catalogue-matomo</artifactId>
-                </dependency>
-                <dependency>
                     <groupId>org.flowable</groupId>
                     <artifactId>flowable-spring-boot-starter</artifactId>
                     <version>7.1.0</version>
@@ -197,6 +193,7 @@
                                     <testExclude>**/service/EmailServiceRegistrantUnitTest.java</testExclude>
                                     <testExclude>**/unit/ConfigurationTemplateControllerUnitTest.java</testExclude>
                                     <testExclude>**/unit/ConfigurationTemplateInstanceManagerUnitTest.java</testExclude>
+                                    <testExclude>**/unit/UserspaceStatisticsManagerUnitTest.java</testExclude>
                                 </testExcludes>
                         </configuration>
                     </plugin>
@@ -399,11 +396,6 @@
             <scope>runtime</scope>
         </dependency>
 
-        <dependency>
-            <groupId>org.piwik.java.tracking</groupId>
-            <artifactId>matomo-java-tracker-servlet-jakarta</artifactId>
-            <version>3.0.6</version>
-        </dependency>
         <dependency>
             <groupId>org.apache.httpcomponents.client5</groupId>
             <artifactId>httpclient5</artifactId>

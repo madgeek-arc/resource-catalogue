@@ -150,12 +150,6 @@ catalogue.mailer.ssl=false
 pid.service.enabled=false
 pid.service.consistency.enabled=false
 
-## Matomo Properties ##
-matomo.authorization.header=
-matomo.host=
-matomo.token=
-matomo.site-id=
-
 ## Userspace Statistics ##
 userspace-statistics.url=
 userspace-statistics.token=
