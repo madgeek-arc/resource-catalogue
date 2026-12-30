@@ -25,6 +25,7 @@ import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -61,6 +62,23 @@ public class CatalogueExceptionController extends GenericExceptionController {
         return ResponseEntity
                 .status(status)
                 .body(problemDetail);
+    }
+
+    /**
+     * Transforms a request parameter or path variable that can't be converted to its type to a {@link ProblemDetail}
+     * response. The exception's own message is not used, because it contains Java type names.
+     *
+     * @param req http servlet request
+     * @param ex  the thrown exception
+     * @return {@link ProblemDetail}
+     */
+    @ExceptionHandler(value = MethodArgumentTypeMismatchException.class, produces = MediaType.APPLICATION_JSON_VALUE)
+    protected ResponseEntity<ProblemDetail> handleTypeMismatch(HttpServletRequest req, MethodArgumentTypeMismatchException ex) {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        reportException(req, ex, status);
+        return ResponseEntity
+                .status(status)
+                .body(buildProblemDetail(req, status, "Invalid value for parameter '%s'".formatted(ex.getName())));
     }
 
     /**

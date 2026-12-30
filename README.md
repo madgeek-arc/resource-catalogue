@@ -301,6 +301,11 @@ helpdesk.endpoint=
 ## Userspace Statistics ##
 userspace-statistics.url=
 userspace-statistics.token=
+# time limits: to connect, to wait for data, for one call, for all the calls of one request
+userspace-statistics.connect-timeout=2s
+userspace-statistics.response-timeout=10s
+userspace-statistics.call-timeout=15s
+userspace-statistics.total-timeout=30s
 ## Accounting ##
 accounting.enabled=false
 accounting.project-id=

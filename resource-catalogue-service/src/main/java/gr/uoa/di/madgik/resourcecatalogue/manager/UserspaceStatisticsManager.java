@@ -16,7 +16,10 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.manager;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
+import gr.uoa.di.madgik.registry.exception.ResourceException;
 import gr.uoa.di.madgik.registry.exception.ResourceNotFoundException;
 import gr.uoa.di.madgik.resourcecatalogue.config.UserspaceStatisticsProperties;
 import gr.uoa.di.madgik.resourcecatalogue.domain.Bundle;
@@ -27,41 +30,51 @@ import gr.uoa.di.madgik.resourcecatalogue.service.OrganisationService;
 import gr.uoa.di.madgik.resourcecatalogue.service.PublicResourceService;
 import gr.uoa.di.madgik.resourcecatalogue.service.ServiceService;
 import gr.uoa.di.madgik.resourcecatalogue.service.UserspaceStatisticsService;
+import io.netty.channel.ChannelOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
+import reactor.core.publisher.Mono;
+import reactor.netty.http.client.HttpClient;
 
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class UserspaceStatisticsManager implements UserspaceStatisticsService {
 
     private static final String USER_TOKEN_HEADER = "X-User-Token";
+    private static final String PID = "pid";
     private static final String VIEWS = "usage_counts_views";
     private static final String UNIQUE_VIEWS = "usage_counts_unique_views";
     private static final String SERIES = "series";
     private static final String PERIOD_START = "period_start";
-    // Userspace also returns offers, opinions, project items and orders; only views are aggregated for now.
+    // Userspace also returns offers, opinions, project items and orders; only views are returned for now.
     // They are null (not zero) before this Node started tracking views.
     private static final List<String> COUNTS = List.of(VIEWS, UNIQUE_VIEWS);
     // the page size Userspace allows for a batch of PIDs, and for a batch with a series
     private static final int BATCH_SIZE = 100;
     private static final int MAX_PAGES = 50;
-    private static final int CACHE_PRUNE_THRESHOLD = 5000;
+    // a full batch with a daily series over a year is about 3 MB
+    private static final int MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+    // An entry weighs one plus its periods, because a daily series over a year takes about 130 KB and
+    // an entry without a series next to nothing. The limit is reached at about 70 MB.
+    private static final long CACHE_MAX_WEIGHT = 200_000;
     private static final Logger logger = LoggerFactory.getLogger(UserspaceStatisticsManager.class);
 
     private final UserspaceStatisticsProperties properties;
@@ -71,10 +84,11 @@ public class UserspaceStatisticsManager implements UserspaceStatisticsService {
     private final PublicResourceService<ServiceBundle> publicServiceService;
     private final PublicResourceService<DatasourceBundle> publicDatasourceService;
     private final WebClient webClient;
-    private final Map<String, CachedStats> cache = new ConcurrentHashMap<>();
-
-    private record CachedStats(Map<String, Object> stats, Instant expiresAt) {
-    }
+    private final Cache<String, Map<String, Object>> cache = Caffeine.newBuilder()
+            .expireAfterWrite(CACHE_TTL)
+            .maximumWeight(CACHE_MAX_WEIGHT)
+            .weigher((String key, Map<String, Object> stats) -> 1 + seriesOf(stats).size())
+            .build();
 
     public UserspaceStatisticsManager(UserspaceStatisticsProperties properties,
                                       ServiceService serviceService,
@@ -89,7 +103,19 @@ public class UserspaceStatisticsManager implements UserspaceStatisticsService {
         this.organisationService = organisationService;
         this.publicServiceService = publicServiceService;
         this.publicDatasourceService = publicDatasourceService;
-        this.webClient = webClientBuilder.build();
+        this.webClient = newWebClient(webClientBuilder, properties);
+    }
+
+    private static WebClient newWebClient(WebClient.Builder builder, UserspaceStatisticsProperties properties) {
+        HttpClient httpClient = HttpClient.create()
+                .compress(true)
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(properties.getConnectTimeout().toMillis()))
+                .responseTimeout(properties.getResponseTimeout());
+        // the builder is a shared bean: changing it instead of a clone would change every client built from it
+        return builder.clone()
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(MAX_RESPONSE_BYTES))
+                .build();
     }
 
     @Override
@@ -190,10 +216,14 @@ public class UserspaceStatisticsManager implements UserspaceStatisticsService {
         return StringUtils.hasText(pid) ? pid : null;
     }
 
-    /** The statistics of one PID, from the single-Service call. An empty map when unavailable. */
+    /**
+     * The statistics of one PID, from the single-Service call. An empty map when Userspace doesn't know the PID.
+     *
+     * @throws ResourceException with status 502 when Userspace cannot be reached or its response is unusable
+     */
     private Map<String, Object> fetchOne(String pid, Query query) {
         String key = cacheKey(pid, query);
-        Map<String, Object> cached = cached(key);
+        Map<String, Object> cached = cache.getIfPresent(key);
         if (cached != null) {
             return cached;
         }
@@ -201,51 +231,56 @@ public class UserspaceStatisticsManager implements UserspaceStatisticsService {
         UriComponentsBuilder uri = UriComponentsBuilder.fromUriString(properties.getUrl()).pathSegment(pid);
         query.toParams().forEach(uri::queryParam);
         try {
-            Map<String, Object> stats = get(uri.build().encode().toUri());
-            if (stats == null) {
-                return Map.of();
-            }
-            put(key, stats);
+            Map<String, Object> response = get(uri.build().encode().toUri(), newDeadline());
+            requirePid(response);
+            Map<String, Object> stats = trim(response);
+            cache.put(key, stats);
             return stats;
-        } catch (Exception e) {
-            logger.warn("Could not retrieve Userspace statistics for PID [{}]: {}", pid, e.getMessage());
+        } catch (WebClientResponseException.NotFound e) {
+            logger.debug("Userspace has no statistics for PID [{}]", pid);
             return Map.of();
+        } catch (Exception e) {
+            throw unavailable(e);
         }
     }
 
     /**
      * The statistics of many PIDs, from the batch call in chunks of {@value #BATCH_SIZE}.
      * A PID Userspace doesn't publish is absent from the result.
+     *
+     * @throws ResourceException with status 502 when any chunk fails, because a sum over the rest would be wrong
      */
     private Map<String, Map<String, Object>> fetchMany(Collection<String> pids, Query query) {
         Map<String, Map<String, Object>> result = new LinkedHashMap<>();
         List<String> missing = new ArrayList<>();
         for (String pid : pids) {
-            Map<String, Object> cached = cached(cacheKey(pid, query));
+            Map<String, Object> cached = cache.getIfPresent(cacheKey(pid, query));
             if (cached != null) {
                 result.put(pid, cached);
             } else {
                 missing.add(pid);
             }
         }
+        long deadline = newDeadline();
         for (int from = 0; from < missing.size(); from += BATCH_SIZE) {
             List<String> chunk = missing.subList(from, Math.min(from + BATCH_SIZE, missing.size()));
             try {
-                fetchChunk(chunk, query).forEach((pid, stats) -> {
-                    put(cacheKey(pid, query), stats);
+                // cached chunk by chunk, so that a retry after a failure only asks for the rest
+                fetchChunk(chunk, query, deadline).forEach((pid, stats) -> {
+                    cache.put(cacheKey(pid, query), stats);
                     result.put(pid, stats);
                 });
             } catch (Exception e) {
-                logger.warn("Could not retrieve Userspace statistics for {} PIDs: {}", chunk.size(), e.getMessage());
+                throw unavailable(e);
             }
         }
         return result;
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Map<String, Object>> fetchChunk(List<String> chunk, Query query) {
+    private Map<String, Map<String, Object>> fetchChunk(List<String> chunk, Query query, long deadline) {
         Map<String, Map<String, Object>> found = new LinkedHashMap<>();
-        Number fromId = null;
+        Object fromId = null;
         // a chunk fits one page, but follow next_from_id in case Userspace pages it anyway
         for (int page = 0; page < MAX_PAGES; page++) {
             UriComponentsBuilder uri = UriComponentsBuilder.fromUriString(properties.getUrl())
@@ -255,50 +290,78 @@ public class UserspaceStatisticsManager implements UserspaceStatisticsService {
             if (fromId != null) {
                 uri.queryParam("from_id", fromId);
             }
-            Map<String, Object> response = get(uri.build().encode().toUri());
-            if (response == null) {
-                break;
+            Map<String, Object> response = get(uri.build().encode().toUri(), deadline);
+            if (!(response.get("statistics") instanceof List<?> statistics)) {
+                throw new IllegalStateException("The Userspace response has no list of statistics");
             }
-            if (response.get("statistics") instanceof List<?> statistics) {
-                for (Object item : statistics) {
-                    if (item instanceof Map<?, ?> stats && stats.get("pid") instanceof String pid) {
-                        found.put(pid, (Map<String, Object>) stats);
-                    }
-                }
+            for (Object item : statistics) {
+                Map<String, Object> stats = (Map<String, Object>) item;
+                found.put(requirePid(stats), trim(stats));
             }
-            fromId = response.get("next_from_id") instanceof Number next ? next : null;
+            fromId = response.get("next_from_id");
             if (fromId == null) {
-                break;
+                return found;
             }
         }
-        return found;
+        throw new IllegalStateException("Userspace returned more than " + MAX_PAGES + " pages for one batch");
     }
 
-    private Map<String, Object> get(URI uri) {
+    /**
+     * Any response other than a 2xx with a JSON object fails, redirects and empty bodies included.
+     *
+     * @param deadline the {@link System#nanoTime()} until which the caller can wait
+     */
+    private Map<String, Object> get(URI uri, long deadline) {
+        long nanos = Math.min(properties.getCallTimeout().toNanos(), deadline - System.nanoTime());
+        if (nanos <= 0) {
+            throw new IllegalStateException("No time left to call Userspace");
+        }
         // an already-encoded URI is passed as is: a String would be encoded again (% becomes %25)
         return webClient.get()
                 .uri(uri)
                 .header(USER_TOKEN_HEADER, properties.getToken().trim())
                 .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(), ClientResponse::createException)
                 .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
-                .block();
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException("The Userspace response has no body")))
+                .block(Duration.ofNanos(nanos));
+    }
+
+    private long newDeadline() {
+        return System.nanoTime() + properties.getTotalTimeout().toNanos();
+    }
+
+    private static ResourceException unavailable(Exception cause) {
+        // the message is shown to the client, while the cause's one contains the Userspace URL
+        ResourceException exception = new ResourceException("Usage statistics are temporarily unavailable", HttpStatus.BAD_GATEWAY);
+        exception.initCause(cause);
+        return exception;
+    }
+
+    private static String requirePid(Map<String, Object> stats) {
+        if (stats.get(PID) instanceof String pid) {
+            return pid;
+        }
+        throw new IllegalStateException("The Userspace response has statistics without a PID");
+    }
+
+    /** Keep only the counts and their series, so that nothing else Userspace returns is published. */
+    private static Map<String, Object> trim(Map<String, Object> stats) {
+        Map<String, Object> trimmed = new LinkedHashMap<>();
+        COUNTS.forEach(count -> trimmed.put(count, stats.get(count)));
+        if (stats.get(SERIES) != null) {
+            trimmed.put(SERIES, seriesOf(stats).stream().map(item -> {
+                Map<String, Object> period = new LinkedHashMap<>();
+                period.put(PERIOD_START, item.get(PERIOD_START));
+                COUNTS.forEach(count -> period.put(count, item.get(count)));
+                return period;
+            }).toList());
+        }
+        return trimmed;
     }
 
     private static String cacheKey(String pid, Query query) {
         return pid + "|" + query.toParams();
-    }
-
-    private Map<String, Object> cached(String key) {
-        CachedStats cached = cache.get(key);
-        return cached != null && Instant.now().isBefore(cached.expiresAt()) ? cached.stats() : null;
-    }
-
-    private void put(String key, Map<String, Object> stats) {
-        if (cache.size() > CACHE_PRUNE_THRESHOLD) {
-            Instant now = Instant.now();
-            cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
-        }
-        cache.put(key, new CachedStats(stats, Instant.now().plus(CACHE_TTL)));
     }
 
     @SuppressWarnings("unchecked")

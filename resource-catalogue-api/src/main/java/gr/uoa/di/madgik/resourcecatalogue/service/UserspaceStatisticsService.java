@@ -24,8 +24,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Statistics (offers, opinions, project items, views, downloads) from the EOSC Userspace API.
- * All methods return an empty map (or zeroed totals) when the feature is not configured or Userspace cannot be reached.
+ * Statistics (views and unique views) from the EOSC Userspace API.
+ * All methods return an empty map (or null totals) when the feature is not configured, and throw a
+ * {@link gr.uoa.di.madgik.registry.exception.ResourceException} with status 502 when Userspace cannot be reached
+ * or its response is unusable, so that a failure is never mistaken for zero views.
  * Views are {@code null}, not zero, for the days before this Node started tracking them.
  */
 public interface UserspaceStatisticsService {
@@ -55,13 +57,17 @@ public interface UserspaceStatisticsService {
         public static final Query ALL_TIME = new Query(null, null, null);
 
         /**
-         * Validate the same rules as Userspace, so that a bad request fails here rather than as an empty result.
+         * Validate the same rules as Userspace, and that the range is not in the future, so that a bad request
+         * fails here rather than as a Userspace failure.
          *
          * @throws IllegalArgumentException when the combination is not valid
          */
         public Query {
             if (interval != null && startDate == null) {
                 throw new IllegalArgumentException("'interval' needs a 'start_date'");
+            }
+            if (startDate != null && startDate.isAfter(LocalDate.now(ZoneOffset.UTC))) {
+                throw new IllegalArgumentException("'start_date' must not be in the future");
             }
             if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
                 throw new IllegalArgumentException("'end_date' must not be before 'start_date'");
@@ -109,9 +115,6 @@ public interface UserspaceStatisticsService {
 
         /** The periods from {@code start} to {@code end}; the first one starts on {@code start} even mid-period. */
         private static long periods(LocalDate start, LocalDate end, Interval interval) {
-            if (end.isBefore(start)) {
-                return 0;
-            }
             return switch (interval) {
                 case DAY -> ChronoUnit.DAYS.between(start, end) + 1;
                 case WEEK -> ChronoUnit.WEEKS.between(
@@ -127,7 +130,8 @@ public interface UserspaceStatisticsService {
      *
      * @param id    the Service id
      * @param query the range and series interval
-     * @return the statistics as returned by Userspace, {@code series} included when an interval was asked
+     * @return the {@code usage_counts_views} and {@code usage_counts_unique_views}, plus their {@code series} when an
+     *         interval was asked; an empty map when Userspace doesn't know the PID, or there isn't one
      */
     Map<String, Object> getServiceStatistics(String id, Query query);
 
@@ -136,7 +140,8 @@ public interface UserspaceStatisticsService {
      *
      * @param id    the Datasource id
      * @param query the range and series interval
-     * @return the statistics as returned by Userspace, {@code series} included when an interval was asked
+     * @return the {@code usage_counts_views} and {@code usage_counts_unique_views}, plus their {@code series} when an
+     *         interval was asked; an empty map when Userspace doesn't know the PID, or there isn't one
      */
     Map<String, Object> getDatasourceStatistics(String id, Query query);
 
