@@ -16,31 +16,9 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.manager;
 
-import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.elasticsearch._types.aggregations.Aggregate;
-import co.elastic.clients.elasticsearch._types.aggregations.CalendarInterval;
-import co.elastic.clients.elasticsearch._types.aggregations.DateHistogramBucket;
-import co.elastic.clients.elasticsearch._types.aggregations.LongTermsBucket;
-import co.elastic.clients.elasticsearch._types.query_dsl.Query;
-import co.elastic.clients.json.JsonData;
-import tools.jackson.databind.ObjectMapper;
-import gr.uoa.di.madgik.registry.domain.FacetFilter;
-import gr.uoa.di.madgik.registry.domain.Paging;
-import gr.uoa.di.madgik.registry.domain.Resource;
-import gr.uoa.di.madgik.registry.service.ParserService;
-import gr.uoa.di.madgik.registry.service.SearchService;
-import gr.uoa.di.madgik.registry.service.ServiceException;
-import gr.uoa.di.madgik.resourcecatalogue.domain.Event;
-import gr.uoa.di.madgik.resourcecatalogue.domain.OrganisationBundle;
-import gr.uoa.di.madgik.resourcecatalogue.domain.ServiceBundle;
 import gr.uoa.di.madgik.resourcecatalogue.dto.MapValues;
-import gr.uoa.di.madgik.resourcecatalogue.dto.PlaceCount;
 import gr.uoa.di.madgik.resourcecatalogue.dto.Value;
-import gr.uoa.di.madgik.resourcecatalogue.service.Analytics;
-import gr.uoa.di.madgik.resourcecatalogue.service.OrganisationService;
-import gr.uoa.di.madgik.resourcecatalogue.service.ServiceService;
 import gr.uoa.di.madgik.resourcecatalogue.service.StatisticsService;
-import gr.uoa.di.madgik.resourcecatalogue.service.VocabularyService;
 import org.postgresql.jdbc.PgArray;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,339 +27,50 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
-import java.io.IOException;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 @Component
 @Primary
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@EnableScheduling
 public class ElasticStatisticsManager implements StatisticsService {
 
     private static final Logger logger = LoggerFactory.getLogger(ElasticStatisticsManager.class);
 
-    private final ElasticsearchClient client;
-    private final Analytics analyticsService;
-    private final OrganisationService organisationService;
-    private final SearchService searchService;
-    private final ParserService parserService;
-    private final ServiceService serviceService;
-    private final VocabularyService vocabularyService;
     private final DataSource dataSource;
-    private final ObjectMapper objectMapper;
 
-    @org.springframework.beans.factory.annotation.Value("${elastic.index.max_result_window:10000}")
-    private int maxQuantity;
-
-    ElasticStatisticsManager(ElasticsearchClient client, Analytics analyticsService,
-                             OrganisationService organisationService,
-                             SearchService searchService, ParserService parserService,
-                             ServiceService serviceService,
-                             VocabularyService vocabularyService,
-                             DataSource dataSource,
-                             ObjectMapper objectMapper) {
-        this.client = client;
-        this.analyticsService = analyticsService;
-        this.organisationService = organisationService;
-        this.searchService = searchService;
-        this.parserService = parserService;
-        this.serviceService = serviceService;
-        this.vocabularyService = vocabularyService;
+    ElasticStatisticsManager(DataSource dataSource) {
         this.dataSource = dataSource;
-        this.objectMapper = objectMapper;
     }
 
-    private List<DateHistogramBucket> histogramBuckets(String id, String eventType, Interval by) {
-        String dateFormat;
-        String aggregationName;
-        CalendarInterval calendarInterval;
-
-        switch (StatisticsService.Interval.fromString(by.getKey())) {
-            case DAY:
-                dateFormat = "yyyy-MM-dd";
-                aggregationName = "day";
-                calendarInterval = CalendarInterval.Day;
-                break;
-            case WEEK:
-                dateFormat = "yyyy-MM-dd";
-                aggregationName = "week";
-                calendarInterval = CalendarInterval.Week;
-                break;
-            case YEAR:
-                dateFormat = "yyyy";
-                aggregationName = "year";
-                calendarInterval = CalendarInterval.Year;
-                break;
-            default:
-                dateFormat = "yyyy-MM";
-                aggregationName = "month";
-                calendarInterval = CalendarInterval.Month;
-        }
-
-        try {
-            Aggregate aggregate = client.search(s -> s
-                            .index("event")
-                            .size(0)
-                            .query(getEventQuery(id, eventType))
-                            .aggregations(aggregationName, a -> a
-                                    .dateHistogram(dh -> dh
-                                            .field("instant")
-                                            .calendarInterval(calendarInterval)
-                                            .format(dateFormat))
-                                    .aggregations("value", sub -> sub.terms(t -> t.field("value")))),
-                    Void.class)
-                    .aggregations()
-                    .get(aggregationName);
-
-            if (aggregate == null || !aggregate.isDateHistogram()) {
-                return List.of();
-            }
-            return aggregate.dateHistogram().buckets().array();
-        } catch (IOException e) {
-            throw new ServiceException(e.getMessage(), e);
-        }
-    }
-
-    private Query getEventQuery(String serviceId, String eventType) {
-        Instant date = Instant.now();
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.setTimeInMillis(0);
-
-        return Query.of(q -> q.bool(b -> b.filter(
-                Query.of(f -> f.term(t -> t.field("service").value(serviceId))),
-                Query.of(f -> f.range(r -> r.untyped(n -> n
-                        .field("instant")
-                        .gte(JsonData.of(c.getTime().getTime()))
-                        .lte(JsonData.of(date.toEpochMilli()))
-                ))),
-                Query.of(f -> f.term(t -> t.field("type").value(eventType)))
-        )));
-    }
-
-    @Override
-    public Map<String, Integer> addToProject(String id, Interval by) {
-        final long[] totalDocCounts = new long[2];
-        List<DateHistogramBucket> buckets = histogramBuckets(id, Event.UserActionType.ADD_TO_PROJECT.getKey(), by);
-        Map<String, Integer> results = new LinkedHashMap<>();
-        for (DateHistogramBucket bucket : buckets) {
-            Aggregate valueAggregate = bucket.aggregations().get("value");
-            if (valueAggregate != null && valueAggregate.isLterms()) {
-                for (LongTermsBucket subBucket : valueAggregate.lterms().buckets().array()) {
-                    long key = subBucket.key();
-                    long docCount = subBucket.docCount();
-                    if (key == 0) {
-                        totalDocCounts[0] += docCount;
-                    } else if (key == 1) {
-                        totalDocCounts[1] += docCount;
-                    }
-                }
-            }
-            results.put(bucket.keyAsString(), (int) Math.max(totalDocCounts[1] - totalDocCounts[0], 0));
-        }
-        return new TreeMap<>(results);
-    }
-
-    @Override
-    public Map<String, Integer> providerAddToProject(String id, Interval by) {
-        FacetFilter filter = new FacetFilter();
-        filter.addFilter("resource_owner", id);
-        Map<String, Integer> providerAddToProject = serviceService.getAll(filter).getResults()
-                .stream()
-                .flatMap(s -> addToProject(s.getId(), by).entrySet().stream())
-                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.summingInt(Map.Entry::getValue)));
-
-        return new TreeMap<>(providerAddToProject);
-    }
-
-    @Override
-    public Map<String, Integer> visits(String id, Interval by) {
-        List<DateHistogramBucket> buckets = histogramBuckets(id, Event.UserActionType.VISIT.getKey(), by);
-        Map<String, Integer> results = new LinkedHashMap<>();
-        for (DateHistogramBucket bucket : buckets) {
-            long totalDocCount = 0;
-            Aggregate valueAggregate = bucket.aggregations().get("value");
-            if (valueAggregate != null && valueAggregate.isLterms()) {
-                for (LongTermsBucket subBucket : valueAggregate.lterms().buckets().array()) {
-                    long key = subBucket.key();
-                    long docCount = subBucket.docCount();
-                    totalDocCount += (long) key * docCount;
-                }
-            }
-            results.put(bucket.keyAsString(), (int) Math.max(totalDocCount, 0));
-        }
-        return new TreeMap<>(results);
-    }
-
-    @Override
-    public Map<String, Integer> providerVisits(String id, Interval by) {
-        Map<String, Integer> results = new HashMap<>();
-        FacetFilter filter = new FacetFilter();
-        filter.addFilter("resource_owner", id);
-        for (ServiceBundle service : serviceService.getAll(filter).getResults()) {
-            Set<Map.Entry<String, Integer>> entrySet = visits(service.getId(), by).entrySet();
-            for (Map.Entry<String, Integer> entry : entrySet) {
-                if (!results.containsKey(entry.getKey())) {
-                    results.put(entry.getKey(), entry.getValue());
-                } else {
-                    results.put(entry.getKey(), results.get(entry.getKey()) + entry.getValue());
-                }
-            }
-        }
-        return results;
-    }
-
-    @Override
-    public Map<String, Float> providerVisitation(String id, Interval by) {
-        FacetFilter filter = new FacetFilter();
-        filter.addFilter("resource_owner", id);
-        Map<String, Integer> counts = serviceService.getAll(filter).getResults().stream().collect(Collectors.toMap(s ->
-                        (String) s.getService().get("name"),
-                s -> visits(s.getId(), by).values().stream().mapToInt(Integer::intValue).sum()
-        ));
-        int grandTotal = counts.values().stream().mapToInt(Integer::intValue).sum();
-        return counts.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, v -> ((float) v.getValue()) / grandTotal));
-    }
-
-    public Map<ZonedDateTime, Map<String, Long>> events(Event.UserActionType type, Instant from, Instant to, Interval by) {
-        Map<ZonedDateTime, Map<String, Long>> results = new LinkedHashMap<>();
-        Paging<Resource> resources = searchService.cqlQuery(
-                String.format("type=\"%s\" AND creation_date > %s AND creation_date < %s",
-                        type, from.toEpochMilli(), to.toEpochMilli()), "event",
-                maxQuantity, 0, "creation_date", "ASC");
-        List<Event> events = resources
-                .getResults()
-                .stream()
-                .map(resource -> parserService.deserialize(resource, Event.class))
-                .collect(Collectors.toList());
-
-
-        ZonedDateTime start = from.atZone(ZoneId.systemDefault());
-        ZonedDateTime stop = to.atZone(ZoneId.systemDefault());
-
-        Map<ZonedDateTime, List<Event>> eventsByDate = new LinkedHashMap<>();
-
-        while (!start.isAfter(stop)) {
-            ZonedDateTime endDate = addInterval(start, by);
-            List<Event> weekEvents = new LinkedList<>();
-
-            events = events
-                    .stream()
-                    .map(event -> {
-                        if (endDate.toInstant().toEpochMilli() > event.getInstant()) {
-                            weekEvents.add(event);
-                            return null;
-                        } else
-                            return event;
-                    })
-                    .filter(Objects::nonNull)
-                    .toList();
-            eventsByDate.put(start, weekEvents);
-            start = endDate;
-        }
-
-        for (Map.Entry<ZonedDateTime, List<Event>> weekEntry : eventsByDate.entrySet()) {
-            Map<String, Long> weekResults = weekEntry.getValue()
-                    .stream()
-                    .collect(Collectors.groupingBy(Event::getService, Collectors.counting()));
-
-            weekResults = weekResults.entrySet().stream()
-                    .sorted(Map.Entry.comparingByKey())
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
-                            (oldValue, newValue) -> oldValue, LinkedHashMap::new));
-
-            results.put(weekEntry.getKey(), weekResults);
-        }
-
-        return results;
-    }
-
-    private ZonedDateTime addInterval(ZonedDateTime date, Interval by) {
-        return switch (by) {
-            case DAY -> date.plusDays(1);
-            case WEEK -> date.plusWeeks(1);
-            case MONTH -> date.plusMonths(1);
-            case YEAR -> date.plusYears(1);
-        };
-    }
-
-    @Override
-    public List<PlaceCount> servicesPerPlace(String providerId) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public List<Value> servicesByPlace(String providerId, String place) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public List<MapValues> mapServicesToGeographicalAvailability(String providerId) {
-        throw new UnsupportedOperationException("Not implemented");
-    }
-
-    @Override
-    public List<MapValues> mapServicesToProviderCountry() {
-        Map<String, Set<Value>> mapValues = new HashMap<>();
-        for (String place : vocabularyService.getRegion("WW")) {
-            mapValues.put(place, new HashSet<>());
-        }
-        mapValues.put("OT", new HashSet<>());
-        mapValues.put("EL", new HashSet<>());
-        mapValues.put("UK", new HashSet<>());
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(maxQuantity);
-
-        Map<String, Set<String>> providerCountries = providerCountriesMap();
-
-        List<ServiceBundle> allServices = serviceService.getAll(ff, null).getResults();
-        for (ServiceBundle serviceBundle : allServices) {
-            Value value = new Value(serviceBundle.getId(), (String) serviceBundle.getService().get("name"));
-
-            Set<String> countries = new HashSet<>(providerCountries.get((String) serviceBundle.getService().get("resourceOwner")));
-            for (String country : countries) {
-                if (mapValues.get(country) == null) {
-                    continue;
-                }
-                Set<Value> values = mapValues.get(country);
-                values.add(value);
-                mapValues.put(country, values);
-            }
-        }
-
-        return toListMapValues(mapValues);
-    }
+    private static final Set<String> VOCABULARY_COLUMNS =
+            Set.of("subcategories", "scientific_subdomains", "order_type");
 
     @Override
     public List<MapValues> mapServicesToVocabulary(String providerId, String vocType) {
+        // vocType is used as a column name, which cannot be bound as a parameter: accept known columns only
+        if (!VOCABULARY_COLUMNS.contains(vocType)) {
+            throw new IllegalArgumentException("Unknown vocabulary: " + vocType + " ; Valid options: "
+                    + String.join(", ", VOCABULARY_COLUMNS));
+        }
         Map<String, Set<Value>> vocabularyServices = new HashMap<>();
 
         NamedParameterJdbcTemplate namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
         MapSqlParameterSource in = new MapSqlParameterSource();
-        in.addValue("resourceOwner", providerId);
 
         String query = "select resource_internal_id,name," + vocType +
                 " from service_view where active=true and published=false";
         if (providerId != null) {
-            query += " and resource_owner='" + providerId + "'";
+            query += " and resource_owner=:resourceOwner";
+            in.addValue("resourceOwner", providerId);
         }
 
         List<Map<String, Object>> records = namedParameterJdbcTemplate.queryForList(query, in);
@@ -416,29 +105,6 @@ public class ElasticStatisticsManager implements StatisticsService {
         }
 
         return toListMapValues(vocabularyServices);
-    }
-
-    private Map<String, Set<String>> providerCountriesMap() {
-        Map<String, Set<String>> providerCountries = new HashMap<>();
-        String[] world = vocabularyService.getRegion("WW");
-        String[] eu = vocabularyService.getRegion("EU");
-
-        FacetFilter ff = new FacetFilter();
-        ff.setQuantity(maxQuantity);
-
-        for (OrganisationBundle organisationBundle : organisationService.getAll(ff, null).getResults()) {
-            Set<String> countries = new HashSet<>();
-            String country = (String) organisationBundle.getOrganisation().get("country");
-            if (country.equalsIgnoreCase("WW")) {
-                countries.addAll(Arrays.asList(world));
-            } else if (country.equalsIgnoreCase("EU")) {
-                countries.addAll(Arrays.asList(eu));
-            } else {
-                countries.add(country);
-            }
-            providerCountries.put(organisationBundle.getId(), countries);
-        }
-        return providerCountries;
     }
 
     private List<MapValues> toListMapValues(Map<String, Set<Value>> mapSetValues) {

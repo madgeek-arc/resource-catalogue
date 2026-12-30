@@ -38,10 +38,6 @@
                     <artifactId>resource-catalogue-jms</artifactId>
                 </dependency>
                 <dependency>
-                    <groupId>gr.uoa.di.madgik</groupId>
-                    <artifactId>resource-catalogue-matomo</artifactId>
-                </dependency>
-                <dependency>
                     <groupId>org.flowable</groupId>
                     <artifactId>flowable-spring-boot-starter</artifactId>
                     <version>7.1.0</version>
@@ -162,6 +158,7 @@
                                 <exclude>**/manager/aspects/OnboardingManagementAspect.java</exclude>
                                 <exclude>**/manager/aspects/SupportManagementAspect.java</exclude>
                                 <exclude>**/manager/DefaultStatisticsManager.java</exclude>
+                                <exclude>**/manager/UserspaceStatisticsManager.java</exclude>
                                 <exclude>**/manager/PublicConfigurationTemplateService.java</exclude>
                                 <exclude>**/utils/DefaultFacetLabelService.java</exclude>
                                 <exclude>**/utils/CatalogueResourceAggregator.java</exclude>
@@ -192,6 +189,11 @@
                                     <testExclude>**/unit/MailTemplatesUnitTest.java</testExclude>
                                     <testExclude>**/unit/ResourceOnboardingMailTemplateUnitTest.java</testExclude>
                                     <testExclude>**/integration/OnboardingPolicyIntegrationTest.java</testExclude>
+                                    <testExclude>**/controllers/MailControllerUnitTest.java</testExclude>
+                                    <testExclude>**/service/EmailServiceRegistrantUnitTest.java</testExclude>
+                                    <testExclude>**/unit/ConfigurationTemplateControllerUnitTest.java</testExclude>
+                                    <testExclude>**/unit/ConfigurationTemplateInstanceManagerUnitTest.java</testExclude>
+                                    <testExclude>**/unit/UserspaceStatisticsManagerUnitTest.java</testExclude>
                                 </testExcludes>
                         </configuration>
                     </plugin>
@@ -394,11 +396,6 @@
             <scope>runtime</scope>
         </dependency>
 
-        <dependency>
-            <groupId>org.piwik.java.tracking</groupId>
-            <artifactId>matomo-java-tracker-servlet-jakarta</artifactId>
-            <version>3.0.6</version>
-        </dependency>
         <dependency>
             <groupId>org.apache.httpcomponents.client5</groupId>
             <artifactId>httpclient5</artifactId>

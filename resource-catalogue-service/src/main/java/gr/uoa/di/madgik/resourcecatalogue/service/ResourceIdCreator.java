@@ -108,7 +108,7 @@ public class ResourceIdCreator implements IdCreator {
         if (!Boolean.TRUE.equals(federationProperties.isEnabled())) {
             return false;
         }
-        String federationPath = federationPathFor(resourceType);
+        String federationPath = catalogueProperties.getFederationPath(resourceType);
         if (federationPath == null) {
             return false;
         }
@@ -131,15 +131,6 @@ public class ResourceIdCreator implements IdCreator {
         } catch (Exception e) {
             circuitBreaker.onFailure("duplicate-id check for id " + id, e);
             return false;
-        }
-    }
-
-    private String federationPathFor(String resourceType) {
-        try {
-            ResourceProperties rp = catalogueProperties.getResourcePropertiesForResourceType(resourceType);
-            return rp != null ? rp.getFederationPath() : null;
-        } catch (IllegalArgumentException e) {
-            return null;
         }
     }
 

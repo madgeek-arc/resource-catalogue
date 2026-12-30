@@ -17,9 +17,9 @@
 package gr.uoa.di.madgik.resourcecatalogue.service;
 
 
-import gr.uoa.di.madgik.registry.domain.Paging;
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
 import gr.uoa.di.madgik.registry.domain.HighlightedResult;
+import gr.uoa.di.madgik.registry.domain.Paging;
 import gr.uoa.di.madgik.registry.service.ResourceCRUDService;
 import org.springframework.security.core.Authentication;
 
@@ -40,6 +40,16 @@ public interface PublicResourceService<T> extends ResourceCRUDService<T, Authent
      * @return {@link Paging<T>}
      */
     Paging<T> getAll(FacetFilter ff);
+
+    /**
+     * Return all the Public resources of an Organisation. Public resources refer to their Organisation by its public id
+     * (PID), not by its internal one.
+     *
+     * @param organisationId the public id (PID) of the Organisation
+     * @param ff             FacetFilter
+     * @return {@link Paging<T>}
+     */
+    Paging<T> getAllResourcesOfAnOrganisation(String organisationId, FacetFilter ff);
 
     /**
      * Return a Paging of Highlighted Service results.

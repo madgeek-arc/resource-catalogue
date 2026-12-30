@@ -91,9 +91,6 @@ public class TrainingResourceManager extends ResourceCatalogueGenericManager<Tra
         relationshipValidator.checkRelatedResourceIDsConsistency(trainingResource, existing);
         templateHandler.resetRejectedOnboarding(getResourceTypeName(), trainingResource, auth);
 
-        //TODO: ModelResponseValidator to validate Vocabulary parent-child relationships
-//        VocabularyValidationUtils.validateScientificDomains();
-
         return genericResourceService.update(getResourceTypeName(), trainingResource);
     }
 

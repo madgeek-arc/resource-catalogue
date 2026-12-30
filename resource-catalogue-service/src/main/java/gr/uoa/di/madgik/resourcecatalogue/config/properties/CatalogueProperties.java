@@ -242,6 +242,24 @@ public class CatalogueProperties {
         return resources.get(ResourceTypes.valueOf(resourceType.toUpperCase()));
     }
 
+    /**
+     * The aggregator collection segment ({@code federation-path}) of a resource type.
+     *
+     * @return the path, or null if the type is null, unknown, not configured or has no path - callers treat
+     * that as "not federated" and fall back to local behaviour
+     */
+    public String getFederationPath(String resourceType) {
+        if (resourceType == null) {
+            return null;
+        }
+        try {
+            ResourceProperties rp = getResourcePropertiesForResourceType(resourceType);
+            return rp != null ? rp.getFederationPath() : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     public String getResourceTypeFromPrefix(String prefix) {
         for (Map.Entry<ResourceTypes, ResourceProperties> rp : resources.entrySet()) {
             if (prefix.equals(rp.getValue().getIdPrefix())) {
