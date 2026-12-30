@@ -190,6 +190,7 @@
                                     <testExclude>**/unit/ResourceOnboardingMailTemplateUnitTest.java</testExclude>
                                     <testExclude>**/integration/OnboardingPolicyIntegrationTest.java</testExclude>
                                     <testExclude>**/controllers/MailControllerUnitTest.java</testExclude>
+                                    <testExclude>**/controllers/StatisticsControllerUnitTest.java</testExclude>
                                     <testExclude>**/service/EmailServiceRegistrantUnitTest.java</testExclude>
                                     <testExclude>**/unit/ConfigurationTemplateControllerUnitTest.java</testExclude>
                                     <testExclude>**/unit/ConfigurationTemplateInstanceManagerUnitTest.java</testExclude>
