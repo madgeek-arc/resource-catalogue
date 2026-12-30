@@ -26,7 +26,11 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "pid",
+          "pidSchema"
+        ]
       }
     },
     "nodePID": {
@@ -173,6 +177,7 @@
   "additionalProperties": false,
   "required": [
     "name",
+    "urls",
     "nodePID",
     "description",
     "publishingDate",

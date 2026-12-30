@@ -16,11 +16,8 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.config;
 
-import gr.uoa.di.madgik.resourcecatalogue.utils.MatomoInterceptor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 
@@ -32,12 +29,5 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addMapping("/**").allowedMethods("*").allowedOrigins("*");
     }
 
-    @Autowired
-    MatomoInterceptor matomoInterceptor;
-
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(matomoInterceptor);
-    }
 }
 

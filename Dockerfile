@@ -16,7 +16,6 @@ COPY resource-catalogue-model/pom.xml ./resource-catalogue-model/
 COPY resource-catalogue-model-lot1/pom.xml ./resource-catalogue-model-lot1/
 COPY resource-catalogue-rest/pom.xml ./resource-catalogue-rest/
 COPY resource-catalogue-service/pom.xml ./resource-catalogue-service/
-COPY matomo/pom.xml ./matomo/
 
 ## Go offline to cache dependencies
 RUN mvn dependency:go-offline -B

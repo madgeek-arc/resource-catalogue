@@ -16,9 +16,12 @@
 
 package gr.uoa.di.madgik.resourcecatalogue.controllers.registry;
 
+import gr.uoa.di.madgik.resourcecatalogue.utils.OnboardingResourceTypes;
+import gr.uoa.di.madgik.catalogue.exception.ValidationException;
 import gr.uoa.di.madgik.registry.annotation.BrowseParameters;
 import gr.uoa.di.madgik.registry.domain.FacetFilter;
 import gr.uoa.di.madgik.registry.domain.Paging;
+import gr.uoa.di.madgik.registry.service.GenericResourceService;
 import gr.uoa.di.madgik.registry.service.SearchService;
 import gr.uoa.di.madgik.resourcecatalogue.annotations.BrowseCatalogue;
 import gr.uoa.di.madgik.resourcecatalogue.domain.LoggingInfo;
@@ -59,6 +62,10 @@ public class OrganisationController extends ResourceCatalogueGenericController<O
 
     @Autowired
     private AuditingProperties auditingProperties;
+
+    // resource types an Organisation owns and that go through onboarding
+    @Autowired
+    private GenericResourceService genericResourceService;
 
     OrganisationController(OrganisationService organisationService) {
         super(organisationService, "organisation");
@@ -299,20 +306,26 @@ public class OrganisationController extends ResourceCatalogueGenericController<O
     @Operation(summary = "Returns all Provider's rejected resources, providing the corresponding resource type.")
     @BrowseParameters
     @GetMapping(path = "resources/rejected/{prefix}/{suffix}")
+    @PreAuthorize("@securityService.hasReadAccess() or " +
+            "@securityService.isOrganisationAdmin(#auth, #prefix+'/'+#suffix)")
     public ResponseEntity<Paging<?>> getRejectedResources(@PathVariable String prefix,
                                                           @PathVariable String suffix,
                                                           @Parameter(hidden = true)
                                                           @RequestParam MultiValueMap<String, Object> params,
                                                           @RequestParam String resourceType,
                                                           @Parameter(hidden = true) Authentication auth) {
+        if (!OnboardingResourceTypes.ALL.contains(resourceType)) {
+            throw new ValidationException("Unsupported resourceType: " + resourceType);
+        }
         String id = prefix + "/" + suffix;
         FacetFilter ff = FacetFilter.from(params);
+        // the resource type comes from the request
         ff.setResourceType(resourceType);
         ff.addFilter("resource_owner", id);
         ff.addFilter("published", false);
         ff.addFilter("draft", false);
         ff.addFilter("status", "rejected");
-        return ResponseEntity.ok(service.getAll(ff, auth));
+        return ResponseEntity.ok(genericResourceService.getResults(ff));
     }
 
 

@@ -97,7 +97,11 @@
                 "type": "string"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "required": [
+              "pid",
+              "pidSchema"
+            ]
           }
         },
         "nodePID": {
@@ -139,7 +143,11 @@
                 "type": "string"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "required": [
+              "scientificDomain",
+              "scientificSubdomain"
+            ]
           }
         },
         "categories": {
@@ -154,7 +162,11 @@
                 "type": "string"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "subcategory"
+            ]
           }
         },
         "accessTypes": {
@@ -318,6 +330,7 @@
       "additionalProperties": false,
       "required": [
         "name",
+        "urls",
         "nodePID",
         "description",
         "publishingDate",

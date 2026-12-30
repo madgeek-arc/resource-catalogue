@@ -17,6 +17,13 @@
 package gr.uoa.di.madgik.resourcecatalogue.manager;
 
 import tools.jackson.databind.ObjectMapper;
+import gr.uoa.di.madgik.catalogue.domain.Model;
+import gr.uoa.di.madgik.catalogue.domain.Section;
+import gr.uoa.di.madgik.catalogue.domain.UiField;
+import gr.uoa.di.madgik.catalogue.service.ModelResponseValidator;
+import gr.uoa.di.madgik.catalogue.service.ModelService;
+import gr.uoa.di.madgik.registry.exception.ResourceException;
+import gr.uoa.di.madgik.registry.exception.ResourceNotFoundException;
 import gr.uoa.di.madgik.catalogue.exception.ValidationException;
 import gr.uoa.di.madgik.registry.service.GenericResourceService;
 import gr.uoa.di.madgik.registry.domain.Paging;
@@ -47,6 +54,16 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     private final SecurityService securityService;
     private final GenericResourceService genericResourceService;
     private final VocabularyService vocabularyService;
+    private final ModelService modelService;
+    private final ModelResponseValidator modelResponseValidator;
+    private final FederationLinkageService federationLinkageService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private static final String PAYLOAD = "payload";
+
+    // keys of an instance that are managed by the catalogue and are not part of the template's form model
+    private static final Set<String> SYSTEM_FIELDS =
+            Set.of("id", "resourceId", "configurationTemplateId", "nodePID", "catalogueId");
 
     public ConfigurationTemplateInstanceManager(@Lazy ConfigurationTemplateInstanceService service,
                                                 @Lazy ConfigurationTemplateService configService,
@@ -54,13 +71,19 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
                                                 SecurityService securityService, IdCreator idCreator,
                                                 GenericResourceService genericResourceService,
                                                 VocabularyService vocabularyService,
-                                                WorkflowService workflowService) {
+                                                WorkflowService workflowService,
+                                                ModelService modelService,
+                                                ModelResponseValidator modelResponseValidator,
+                                                @Lazy FederationLinkageService federationLinkageService) {
         super(genericResourceService, idCreator, securityService, vocabularyService, workflowService);
         this.configService = configService;
         this.rirService = rirService;
         this.securityService = securityService;
         this.genericResourceService = genericResourceService;
         this.vocabularyService = vocabularyService;
+        this.modelService = modelService;
+        this.modelResponseValidator = modelResponseValidator;
+        this.federationLinkageService = federationLinkageService;
     }
 
     public String getResourceTypeName() {
@@ -70,7 +93,7 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     @Override
     public ConfigurationTemplateInstanceBundle add(ConfigurationTemplateInstanceBundle cti, Authentication auth) {
 //        checkResourceIdAndConfigurationTemplateIdConsistency(cti, auth);
-//        validateInstanceAgainstTemplate(cti);
+        requireSystemFields(cti);
 
         cti.markOnboard(vocabularyService.get("approved").getId(), true, UserInfo.of(auth), null);
         cti.setActive(true);
@@ -78,7 +101,8 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
         this.createIdentifiers(cti, getResourceTypeName(), false);
         cti.setId(cti.getIdentifiers().getOriginalId());
         setNodePid(cti);
-        //FIXME: should pass validation
+        validateAgainstTemplateModel(cti);
+        // validated above against the model of the instance's template; the generic validation cannot pick it
         ConfigurationTemplateInstanceBundle ret = genericResourceService.add(getResourceTypeName(), cti, false);
         return ret;
     }
@@ -86,6 +110,7 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
     @Override
     public ConfigurationTemplateInstanceBundle update(ConfigurationTemplateInstanceBundle bundle, String comment, Authentication auth) {
         ConfigurationTemplateInstanceBundle existing = get(bundle.getId(), bundle.getCatalogueId());
+        restoreSystemFields(bundle, existing);
         // check if there are actual changes in the Service
         if (bundle.equals(existing)) {
             return bundle;
@@ -106,7 +131,9 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
                     "ConfigurationTemplateInstance is related");
         }
 
-        //FIXME: should pass validation
+        setNodePid(bundle);
+        validateAgainstTemplateModel(bundle);
+        // validated above against the model of the instance's template; the generic validation cannot pick it
         return genericResourceService.update(getResourceTypeName(), bundle, false);
     }
 
@@ -190,14 +217,134 @@ public class ConfigurationTemplateInstanceManager extends ResourceCatalogueGener
         return ff;
     }
 
-    private void validateInstanceAgainstTemplate(ConfigurationTemplateInstanceBundle cti) {
-        ConfigurationTemplateBundle ct = configService.get((String) cti.getConfigurationTemplateInstance().get("configurationTemplateId"),
-                cti.getCatalogueId());
-        Set<String> ctKeys = ((Map<String, Object>) ct.getConfigurationTemplate().get("formModel")).keySet();
-        Set<String> ctiKeys = ((Map<String, Object>) cti.getConfigurationTemplateInstance().get("payload")).keySet();
+    /**
+     * Validates the user fields of the instance against the form model of its configuration template.
+     * Several models share the resource type of the instances, so the generic validation cannot choose one;
+     * the model is resolved through the template and passed explicitly.
+     */
+    private void validateAgainstTemplateModel(ConfigurationTemplateInstanceBundle bundle) {
+        Map<String, Object> instance = bundle.getConfigurationTemplateInstance();
+        String templateId = instance.get("configurationTemplateId").toString();
+        // everything that is not a system field is the user's data and is stored under 'payload'
+        @SuppressWarnings("unchecked")
+        LinkedHashMap<String, Object> userFields =
+                (LinkedHashMap<String, Object>) withoutNullItems(extractUserFields(instance));
+        Model model = resolveTemplateModel(templateId);
+        if (isLegacyModel(model)) {
+            logger.warn("Skipping validation of instance for Configuration Template '{}': its model still uses the " +
+                    "old payload structure", templateId);
+        } else {
+            // the validator expects the instance under the name of the model's single section
+            String sectionName = model.getSections().getFirst().getName();
+            LinkedHashMap<String, Object> wrapper = new LinkedHashMap<>();
+            wrapper.put(sectionName, userFields);
+            Map<?, ?> validated = modelResponseValidator.validate(wrapper, model);
+            Object validatedFields = validated != null ? validated.get(sectionName) : null;
+            if (validatedFields instanceof Map<?, ?> fields) {
+                userFields = new LinkedHashMap<>();
+                LinkedHashMap<String, Object> target = userFields;
+                fields.forEach((k, v) -> target.put(String.valueOf(k), v));
+            }
+        }
 
-        if (!ctKeys.containsAll(ctiKeys)) {
-            throw new ValidationException("Configuration Template Instance does not contain the required model in its payload");
+        LinkedHashMap<String, Object> result = new LinkedHashMap<>();
+        SYSTEM_FIELDS.forEach(key -> {
+            if (instance.containsKey(key)) {
+                result.put(key, instance.get(key));
+            }
+        });
+        result.put(PAYLOAD, userFields);
+        bundle.setConfigurationTemplateInstance(result);
+    }
+
+    // A multivalued field of the form always shows one entry, so an untouched one is submitted as [null].
+    // Null items carry no data: remove them from every list, nested ones included.
+    private static Object withoutNullItems(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> copy = new LinkedHashMap<>();
+            map.forEach((k, v) -> copy.put(String.valueOf(k), withoutNullItems(v)));
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copy = new ArrayList<>();
+            list.stream().filter(Objects::nonNull).forEach(item -> copy.add(withoutNullItems(item)));
+            return copy;
+        }
+        return value;
+    }
+
+    // Clients send the user fields next to the system fields; an instance that already carries them
+    // under 'payload' (stored instances sent back by a client, bulk imports) is accepted as is. Such an instance may
+    // still hold null leftovers next to 'payload' (e.g. the old unused 'description'), which are not user fields.
+    private LinkedHashMap<String, Object> extractUserFields(Map<String, Object> instance) {
+        LinkedHashMap<String, Object> userFields = new LinkedHashMap<>(instance);
+        SYSTEM_FIELDS.forEach(userFields::remove);
+        if (userFields.get(PAYLOAD) instanceof Map<?, ?> existing &&
+                userFields.entrySet().stream().allMatch(e -> PAYLOAD.equals(e.getKey()) || e.getValue() == null)) {
+            LinkedHashMap<String, Object> unwrapped = new LinkedHashMap<>();
+            existing.forEach((k, v) -> unwrapped.put(String.valueOf(k), v));
+            return unwrapped;
+        }
+        return userFields;
+    }
+
+    private Model resolveTemplateModel(String templateId) {
+        try {
+            ConfigurationTemplateBundle template = configService.get(templateId);
+            return modelService.get((String) template.getConfigurationTemplate().get("modelId"));
+        } catch (ResourceException | ResourceNotFoundException e) {
+            // the template (and its model) may live on another node of the federation
+            return federationLinkageService.getConfigurationTemplateModel(templateId)
+                    .map(map -> objectMapper.convertValue(map, Model.class))
+                    .orElseThrow(() -> new ValidationException(
+                            "Configuration Template '" + templateId + "' or its model was not found"));
+        }
+    }
+
+    // TODO(remove): delete isLegacyModel (and its validation-skip branch and unit test) once every node has run the
+    //  v6_5 configuration-template model migration; until then, models still carrying the system fields and a
+    //  'payload' composite are not validated.
+    // models created before instances became flat still carry the system fields and a 'payload' composite
+    private boolean isLegacyModel(Model model) {
+        if (model.getSections() == null || model.getSections().isEmpty()) {
+            return false;
+        }
+        List<String> names = new ArrayList<>();
+        model.getSections().forEach(section -> collectFieldNames(section, names));
+        return names.stream().anyMatch(name -> "payload".equals(name) || SYSTEM_FIELDS.contains(name));
+    }
+
+    private void collectFieldNames(Section section, List<String> names) {
+        if (section.getFields() != null) {
+            for (UiField field : section.getFields()) {
+                names.add(field.getName());
+            }
+        }
+        if (section.getSubSections() != null) {
+            section.getSubSections().forEach(sub -> collectFieldNames(sub, names));
+        }
+    }
+
+    // A PUT replaces the whole instance, so a client may omit the system fields. Keep them from the stored instance.
+    private void restoreSystemFields(ConfigurationTemplateInstanceBundle bundle,
+                                     ConfigurationTemplateInstanceBundle existing) {
+        Map<String, Object> instance = bundle.getConfigurationTemplateInstance();
+        Map<String, Object> stored = existing.getConfigurationTemplateInstance();
+        for (String key : List.of("resourceId", "configurationTemplateId", "nodePID")) {
+            Object value = instance.get(key);
+            if (value == null || value.toString().isBlank()) {
+                instance.put(key, stored.get(key));
+            }
+        }
+        instance.put("id", existing.getId());
+    }
+
+    private void requireSystemFields(ConfigurationTemplateInstanceBundle cti) {
+        Map<String, Object> instance = cti.getConfigurationTemplateInstance();
+        for (String key : List.of("resourceId", "configurationTemplateId")) {
+            if (instance == null || instance.get(key) == null || instance.get(key).toString().isBlank()) {
+                throw new ValidationException("Field '" + key + "' is mandatory");
+            }
         }
     }
 

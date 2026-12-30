@@ -36,10 +36,6 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.stream.Stream;
 
-//TODO: resource-specific method -> inside corresponding manager/service
-//TODO: true universal method (all resources will use it) -> inside here (generic)
-//TODO: some but not all resources need a method -> create a new interface with default implementation
-
 @org.springframework.stereotype.Service("resourceCatalogueGenericManager")
 public abstract class ResourceCatalogueGenericManager<T extends Bundle> implements ResourceCatalogueGenericService<T> {
 
@@ -388,7 +384,8 @@ public abstract class ResourceCatalogueGenericManager<T extends Bundle> implemen
 
     //region helper
     public void blockResourceDeletion(String status, boolean isPublished) {
-        if (status.equals(vocabularyService.get("pending").getId())) {
+        // a bundle that was saved without a status is not under review, so it can be deleted
+        if (vocabularyService.get("pending").getId().equals(status)) {
             throw new ResourceException("You cannot delete a Template that is under review", HttpStatus.FORBIDDEN);
         }
         if (isPublished) {
