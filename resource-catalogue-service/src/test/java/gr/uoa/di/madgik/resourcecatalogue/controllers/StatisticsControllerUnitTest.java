@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Checks the HTTP responses of the usage endpoints, error handling included, while Userspace is failing.
+ * Checks the HTTP error responses of the usage endpoints, with a Userspace that always fails.
  */
 class StatisticsControllerUnitTest {
 
@@ -95,6 +95,13 @@ class StatisticsControllerUnitTest {
                 .andExpect(jsonPath("$.detail").value("Usage statistics are temporarily unavailable"))
                 .andExpect(content().string(not(containsString("127.0.0.1"))))
                 .andExpect(content().string(not(containsString("secret"))));
+    }
+
+    @Test
+    void invalidDateIsABadRequestThatNamesTheParameter() throws Exception {
+        mockMvc.perform(get("/stats/service/usage/a/b?start_date=2026-13-01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'start_date'"));
     }
 
     @Test
